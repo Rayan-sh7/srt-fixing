@@ -2,7 +2,7 @@
 
 # SRT Fixing
 
-[English](README.md)
+<a href="README.md"><img src="docs/read-english.svg" alt="Read in English" height="36"></a>
 
 يصلح توقيت الترجمات العربية ويحذف أسطر الحقوق، لفيديو واحد أو لمكتبة كاملة. يشتغل كله على جهازك، وما يغير ملفاتك الأصلية.
 

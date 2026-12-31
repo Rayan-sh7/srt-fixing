@@ -1,6 +1,6 @@
 # SRT Fixing
 
-[العربية](README.ar.md)
+<a href="README.ar.md"><img src="docs/read-arabic.svg" alt="اقرأ بالعربية" height="36"></a>
 
 Fixes the timing of Arabic subtitles and removes credit lines, for one video or a whole library. It runs
 entirely on your computer and never changes your original files.
