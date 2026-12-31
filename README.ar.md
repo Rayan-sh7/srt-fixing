@@ -21,7 +21,7 @@ Show S01E03.fixed.ar.srt   <- new
 
 ## التثبيت
 
-تحتاج macOS أو Linux (وعلى ويندوز استخدم WSL)، وPython 3.11 أو أحدث، وffmpeg. أما Tesseract فاختياري: يقرأ الترجمة الإنجليزية المخزنة كصور (PGS).
+تحتاج macOS أو Linux أو ويندوز 10/11، وPython 3.11 أو أحدث، وffmpeg. أما Tesseract فاختياري: يقرأ الترجمة الإنجليزية المخزنة كصور (PGS).
 
 </div>
 
@@ -29,6 +29,24 @@ Show S01E03.fixed.ar.srt   <- new
 brew install ffmpeg tesseract pipx        # macOS
 sudo apt install ffmpeg tesseract-ocr pipx   # Debian, Ubuntu
 ```
+
+<div dir="rtl">
+
+على ويندوز، في PowerShell. افتح نافذة جديدة بعد آخر خطوة عشان يلقى البرامج الجديدة:
+
+</div>
+
+```powershell
+winget install Python.Python.3.13 Gyan.FFmpeg UB-Mannheim.TesseractOCR
+py -m pip install --user pipx
+py -m pipx ensurepath
+```
+
+<div dir="rtl">
+
+ثم على كل الأنظمة:
+
+</div>
 
 ```bash
 pipx install git+https://github.com/Rayan-sh7/srt-fixing
@@ -47,6 +65,8 @@ pipx install git+https://github.com/Rayan-sh7/srt-fixing
 | <code dir="ltr">srt-fixing ~/Movies --all</code> | يفحص الكل من جديد |
 | <code dir="ltr">srt-fixing review ~/Movies</code> | تقرر في الحالات المشكوك فيها |
 | <code dir="ltr">srt-fixing embed ~/Movies</code> | يدمج الترجمة المصححة داخل الفيديو |
+
+على ويندوز اكتب مسار المجلد كالعادة، مثل <code dir="ltr">srt-fixing "D:\My Films"</code>.
 
 الطرفية تعرض ملخصاً قصيراً بالإنجليزي، لأن أغلب الطرفيات تخربط العربي إذا اختلط بالأرقام:
 
@@ -93,7 +113,7 @@ Full report (Arabic): file:///home/me/Movies/.srt-fixing/runs/20261231-155519.ht
 - بدون ترجمة إنجليزية، يقبل العربي فقط إذا كان راكب على الكلام أصلاً، وما يقدر يصلحه.
 - الترجمة العربية المخزنة كصور ما تتصلح.
 - حذف الحقوق يعرف الصيغ العربية والإنجليزية الشائعة، فممكن تبقى صيغة غريبة.
-- أمر `embed` يدعم `.mkv` و`.mp4` و`.m4v`.
+- أمر `embed` يدعم `.mkv` و`.mp4` و`.m4v`. وعلى ويندوز، سكّر الفيديو في المشغل أول.
 - التقرير بالعربي فقط، والطرفية بالإنجليزي فقط.
 
 ## الرخصة

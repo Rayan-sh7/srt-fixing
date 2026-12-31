@@ -31,7 +31,7 @@ class Pictures(unittest.TestCase):
 
     def test_without_tesseract_times_survive(self):
         times = [Block(1, 2, ""), Block(3, 4, "")]
-        with patch.object(ocr, "read_pgs_times", return_value=times), patch.object(ocr.shutil, "which", return_value=None):
+        with patch.object(ocr, "read_pgs_times", return_value=times), patch.object(ocr, "find_tesseract", return_value=None):
             self.assertEqual(ocr.read_pgs(Path("x.mkv")), times)
 
 

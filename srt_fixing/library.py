@@ -5,9 +5,7 @@ import json
 import logging
 import multiprocessing
 import os
-import signal
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -21,6 +19,7 @@ from .models import Block, Note, Quality, join, same
 from .ocr import read_pgs
 from .pipeline import Repair, repair_timing
 from .reference import detect_speech
+from .system import UTF8, start_worker, stop_workers, wait_for
 from .tracks import (
     EMBED_TITLE, OUTPUT_SUFFIX, PGS_CODEC, arabic_tracks, extract_tracks, find_external_subs, format_srt, is_arabic, list_tracks,
     parse_srt, pick_audio, pick_reference, read_srt, write_srt,
@@ -30,7 +29,6 @@ log = logging.getLogger(__name__)
 
 VIDEO_SUFFIXES = {".mkv", ".mp4", ".m4v", ".ts", ".mov", ".avi"}
 WORKERS = 3
-NICENESS = 10
 ENGINE_VERSION = 3      # raise it when results would change, and every video is checked again
 EMBEDDED_SHARE = 0.98   # of the lines must be in the embedded track to call it the same result
 MOVED = 0.05            # seconds; smaller changes are not counted as changes
@@ -106,7 +104,7 @@ NO_ARABIC = Note("no Arabic text subtitle", "بدون ترجمة عربية نص
 # ── One video ─────────────────────────────────────────────────────────────────
 def video_duration(video: Path) -> float:
     done = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
-                          capture_output=True, text=True, timeout=60, check=True)
+                          capture_output=True, **UTF8, timeout=60, check=True)
     return float(done.stdout)
 
 
@@ -208,12 +206,12 @@ def _check(video: Path, write: bool, result: VideoResult) -> None:
     if write:
         output = output_of(video)
         write_srt(output, best.blocks)
-        result.output = str(Path(result.path).with_name(output.name))
+        result.output = Path(result.path).with_name(output.name).as_posix()
 
 
 def check_video(video: Path, root: Path, write: bool = True) -> VideoResult:
     """Never raises: a failure becomes a result with status "error"."""
-    result, began = VideoResult(str(video.relative_to(root)), "error"), time.monotonic()
+    result, began = VideoResult(name_of(video, root), "error"), time.monotonic()
     try:
         _check(video, write, result)
     except subprocess.CalledProcessError as error:
@@ -227,13 +225,18 @@ def check_video(video: Path, root: Path, write: bool = True) -> VideoResult:
 
 
 # ── The library ───────────────────────────────────────────────────────────────
+def name_of(video: Path, root: Path) -> str:
+    """Its place in the library, written with / on every system."""
+    return video.relative_to(root).as_posix()
+
+
 def find_videos(root: Path, only: str = "") -> list[Path]:
     if not root.is_dir():
         raise FileNotFoundError(root)
     wanted = only.casefold()
     return sorted(p for p in root.rglob("*")
                   if p.suffix.lower() in VIDEO_SUFFIXES and not p.name.startswith(".") and p.is_file()
-                  and wanted in str(p.relative_to(root)).casefold())
+                  and wanted in name_of(p, root).casefold())
 
 
 def signature_of(video: Path) -> list:
@@ -244,7 +247,7 @@ def signature_of(video: Path) -> list:
 def _save(path: Path, data: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
-    temp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    temp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
     os.replace(temp, path)
 
 
@@ -314,16 +317,10 @@ def decide(root: Path, state_dir: Path, key: str, accept: bool) -> str:
 
 
 # ── Running ───────────────────────────────────────────────────────────────────
-def _start_worker() -> None:
-    os.nice(NICENESS)  # ffmpeg and tesseract inherit it, so playing a film stays smooth
-    os.setpgrp()       # Ctrl+C reaches only the main process, which then stops the run in order
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit())  # leave through every "with", so nothing stays in /tmp
-
-
-def _new_pool() -> Executor:
+def _new_pool(temp: str) -> Executor:
     # fresh processes, because the caller may have threads
     return ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn"),
-                               initializer=_start_worker)
+                               initializer=start_worker, initargs=(temp,))
 
 
 def run_library(root: Path, state_dir: Path, only: str = "", force: bool = False, write: bool = True,
@@ -335,7 +332,7 @@ def run_library(root: Path, state_dir: Path, only: str = "", force: bool = False
     run = Run(datetime.now().strftime("%Y%m%d-%H%M%S"))
     state, waiting = load_state(state_dir), []
     for video in find_videos(root, only):
-        name, signature = str(video.relative_to(root)), signature_of(video)
+        name, signature = name_of(video, root), signature_of(video)
         known = state.get(name)
         if not force and isinstance(known, dict) and known.get("signature") == signature:
             run.unchanged += 1
@@ -345,7 +342,8 @@ def run_library(root: Path, state_dir: Path, only: str = "", force: bool = False
             waiting.append((video, name, signature))
 
     total, waiting = len(waiting), waiting[::-1]
-    pool, running, broken = pool or _new_pool(), {}, False
+    temp = tempfile.TemporaryDirectory(prefix="srt-fixing-", ignore_cleanup_errors=True)
+    pool, running, broken, stopped = pool or _new_pool(temp.name), {}, False, []
     tell = on_progress or (lambda progress: None)
     tell(Progress(0, total))
     try:
@@ -374,13 +372,14 @@ def run_library(root: Path, state_dir: Path, only: str = "", force: bool = False
                 tell(Progress(len(run.results), total, Path(name).stem))
             if broken and not running:
                 pool.shutdown(wait=False)
-                pool, broken = _new_pool(), False
+                pool, broken = _new_pool(temp.name), False
     finally:
         run.stopped = bool(waiting or running)
         if running:
-            for process in multiprocessing.active_children():
-                process.terminate()
+            stopped = stop_workers()
         pool.shutdown(wait=not running, cancel_futures=True)
+        wait_for(stopped)
+        temp.cleanup()
     run.results.sort(key=lambda r: r.path)
     run.seconds = round(time.monotonic() - began, 1)
     if write:

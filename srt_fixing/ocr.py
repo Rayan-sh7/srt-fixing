@@ -2,13 +2,13 @@
 
 import logging
 import os
-import shutil
 import struct
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .models import Block
+from .system import find_tesseract
 from .tracks import read_pgs_times
 
 log = logging.getLogger(__name__)
@@ -85,7 +85,7 @@ def _read_picture(frame: tuple[float, int, int, bytes]) -> str:
     dark_on_light = grey.translate(bytes(range(255, -1, -1)))
     rows = b"".join(side + dark_on_light[y * width:(y + 1) * width] + side for y in range(height))
     image = b"P5 %d %d 255\n" % (wide, height + 2 * MARGIN) + edge + rows + edge
-    done = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6"], input=image,
+    done = subprocess.run([find_tesseract(), "stdin", "stdout", "-l", "eng", "--psm", "6"], input=image,
                           capture_output=True, timeout=30, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
     text = done.stdout.decode("utf-8", "replace").replace("|", "I")  # a very common misreading
     return " ".join(text.split()) if done.returncode == 0 else ""
@@ -94,7 +94,7 @@ def _read_picture(frame: tuple[float, int, int, bytes]) -> str:
 def read_pgs(path: Path) -> list[Block]:
     """Blocks of a PGS track inside a small .mkv. Texts are empty when OCR is not possible."""
     blocks = read_pgs_times(path)
-    if not shutil.which("tesseract"):
+    if not find_tesseract():
         log.warning("tesseract is not installed; continuing without the English text")
         return blocks
     try:

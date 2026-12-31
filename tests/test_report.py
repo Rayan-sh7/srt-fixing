@@ -5,6 +5,7 @@ from pathlib import Path
 from srt_fixing.library import Line, Reminder, Run, VideoResult
 from srt_fixing.models import Note, Quality
 from srt_fixing.report import clock, count, page
+from srt_fixing.system import quoted
 
 DOUBT = Note("doubtful", "شك")
 VOID = {"meta", "input", "br", "link", "img"}
@@ -92,7 +93,7 @@ class Page(unittest.TestCase):
 
     def test_waiting_videos_say_what_to_run(self):
         found = read(VideoResult("b.mkv", "review", DOUBT), reminders=[Reminder("Old.mkv", DOUBT)], folder=Path("/My Films"))
-        for part in ("تحتاج قرارك 2", "srt-fixing review '/My Films'", "Old", "من فحص سابق"):
+        for part in ("تحتاج قرارك 2", f"srt-fixing review {quoted(Path('/My Films'))}", "Old", "من فحص سابق"):
             self.assertIn(part, found.text)
         self.assertIn("افحص المجلد كامل", read(VideoResult("b.mkv", "review", DOUBT), folder=None).text)
 

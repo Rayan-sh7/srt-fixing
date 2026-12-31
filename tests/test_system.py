@@ -1,0 +1,89 @@
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from srt_fixing import library, system
+
+PRIORITY = """
+import ctypes
+kernel = ctypes.WinDLL("kernel32")
+kernel.GetCurrentProcess.restype = ctypes.c_void_p
+kernel.GetPriorityClass.argtypes = [ctypes.c_void_p]
+print(kernel.GetPriorityClass(kernel.GetCurrentProcess()))
+"""
+OWN = PRIORITY if system.WINDOWS else "import os; print(os.getpriority(os.PRIO_PROCESS, 0))"
+
+
+def child_priority() -> int:
+    return int(subprocess.run([sys.executable, "-c", OWN], capture_output=True, check=True).stdout)
+
+
+def is_low(priority: int) -> bool:
+    if system.WINDOWS:
+        return priority == subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    return priority >= min(os.getpriority(os.PRIO_PROCESS, 0) + system.NICENESS, 19)
+
+
+def start_child_and_wait(marker: str) -> None:
+    """A worker busy with a program of its own."""
+    subprocess.run([sys.executable, "-c", f"import time\nopen({marker!r}, 'w').close()\n"
+                    f"while True:\n    time.sleep(0.05)\n    open({marker!r}, 'a').write('x')"])
+
+
+class Workers(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.temp = Path(folder.name)
+        self.pool = library._new_pool(folder.name)
+
+    def test_temporary_files_and_priority(self):
+        self.addCleanup(self.pool.shutdown)
+        self.assertEqual(self.pool.submit(tempfile.gettempdir).result(60), str(self.temp))
+        self.assertTrue(is_low(self.pool.submit(child_priority).result(60)))
+
+    def test_stopping_also_ends_the_programs_they_started(self):
+        marker = self.temp / "alive"
+        self.pool.submit(start_child_and_wait, str(marker))
+        limit = time.monotonic() + 60
+        while not (marker.exists() and marker.stat().st_size) and time.monotonic() < limit:
+            time.sleep(0.05)
+        workers = system.stop_workers()
+        self.pool.shutdown(wait=False, cancel_futures=True)
+        system.wait_for(workers)
+        size = marker.stat().st_size
+        time.sleep(0.5)
+        self.assertEqual(marker.stat().st_size, size)
+
+
+class Programs(unittest.TestCase):
+    def test_started_quietly(self):
+        process = system.start_quietly([sys.executable, "-c", OWN], stdout=subprocess.PIPE)
+        self.assertTrue(is_low(int(process.communicate(timeout=60)[0])))
+
+    def test_paths_are_quoted_for_the_terminal(self):
+        with patch.object(system, "WINDOWS", True):
+            self.assertEqual(system.quoted("C:\\My Films"), '"C:\\My Films"')
+        with patch.object(system, "WINDOWS", False):
+            self.assertEqual(system.quoted("/My Films"), "'/My Films'")
+
+    def test_tesseract_is_found_where_its_windows_installer_puts_it(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(system.shutil, "which", return_value=None), \
+                patch.dict(os.environ, {"ProgramFiles": folder}):
+            usual = Path(folder) / "Tesseract-OCR" / "tesseract.exe"
+            with patch.object(system, "WINDOWS", True):
+                self.assertIsNone(system.find_tesseract())
+                usual.parent.mkdir()
+                usual.touch()
+                self.assertEqual(system.find_tesseract(), str(usual))
+            with patch.object(system, "WINDOWS", False):
+                self.assertIsNone(system.find_tesseract())
+
+
+if __name__ == "__main__":
+    unittest.main()

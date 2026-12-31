@@ -1,5 +1,4 @@
 import json
-import os
 import tempfile
 import threading
 import unittest
@@ -199,7 +198,7 @@ class RunLibrary(Base):
     def test_every_run_is_written_down(self):
         self.video()
         run = self.run_all()
-        saved = json.loads((self.state / "runs" / f"{run.id}.json").read_text())
+        saved = json.loads((self.state / "runs" / f"{run.id}.json").read_text(encoding="utf-8"))
         self.assertEqual([r["path"] for r in saved["results"]], ["Show/A.mkv"])
 
     def test_dry_run_leaves_nothing_behind(self):
@@ -209,25 +208,20 @@ class RunLibrary(Base):
         self.assertFalse(self.state.exists())
         self.assertEqual([p.name for p in (self.root / "Show").iterdir()], ["A.mkv"])
 
-    def test_workers_do_not_hear_ctrl_c(self):
-        pool = library._new_pool()
-        self.addCleanup(pool.shutdown)
-        self.assertNotEqual(pool.submit(os.getpgrp).result(timeout=60), os.getpgrp())
-
     def test_missing_library_keeps_state(self):
         self.video()
         self.run_all()
-        saved = (self.state / "state.json").read_text()
+        saved = (self.state / "state.json").read_text(encoding="utf-8")
         with self.assertRaises(FileNotFoundError):
             run_library(self.root / "gone", self.state, pool=InlinePool())
-        self.assertEqual((self.state / "state.json").read_text(), saved)
+        self.assertEqual((self.state / "state.json").read_text(encoding="utf-8"), saved)
 
     def test_damaged_state_starts_fresh(self):
         self.video()
         self.run_all()
         (self.state / "state.json").write_text("{broken")
         self.assertEqual(len(self.run_all().results), 1)
-        json.loads((self.state / "state.json").read_text())
+        json.loads((self.state / "state.json").read_text(encoding="utf-8"))
 
 
 class Decisions(Base):

@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -53,6 +54,13 @@ class Embedding(unittest.TestCase):
     def subtitles(self, video):
         return [s for s in embed._probe(video)["streams"] if s["codec_type"] == "subtitle"]
 
+    @staticmethod
+    def refuse_the_video(source, target, real=os.replace):
+        """Windows does not let go of a video that a player has open."""
+        if Path(target).suffix == ".mkv":
+            raise PermissionError("in use")
+        real(source, target)
+
     def assert_untouched(self, video, before):
         self.assertEqual(video.read_bytes(), before)
         self.assertTrue(output_of(video).exists())
@@ -104,6 +112,7 @@ class Embedding(unittest.TestCase):
             "space": patch.object(embed.shutil, "disk_usage", return_value=SimpleNamespace(free=1000)),
             "changed meanwhile": patch.object(embed, "signature_of", side_effect=[1, 2]),
             "empty": patch.object(embed, "read_srt", return_value=[LATE]),
+            "open elsewhere": patch.object(embed.os, "replace", side_effect=self.refuse_the_video),
         }
         for name, doubt in doubts.items():
             with self.subTest(name), doubt, self.assertRaises(CannotEmbed):
@@ -136,7 +145,7 @@ class Embedding(unittest.TestCase):
         self.assertEqual((run.done, [n for n, _ in run.failed], seen),
                          (["Show/A.mkv", "Show/C.mp4"], ["Show/B.mkv"], [(0, 3), (1, 3), (2, 3)]))
         self.assertFalse(leftover.exists())
-        state = json.loads((self.state / "state.json").read_text())
+        state = json.loads((self.state / "state.json").read_text(encoding="utf-8"))
         self.assertEqual(state["Show/A.mkv"]["signature"], signature_of(good))  # so the next run passes over it
         self.assertEqual(embeddable(self.root, self.state), ["Show/B.mkv"])
         self.assertTrue(odd.exists())

@@ -17,6 +17,7 @@ from . import __version__
 from .embed import SPARE_BYTES, embed_library, embeddable
 from .library import VIDEO_SUFFIXES, Progress, Run, check_video, decide, open_cases, run_library
 from .report import page
+from .system import STOP_SIGNALS, find_tesseract
 from .terminal import OUTCOMES, case_text, embed_summary, plural, summary
 
 COMMANDS = ("check", "review", "embed")
@@ -33,8 +34,7 @@ def _complain(text: str) -> None:
 def _stoppable() -> Iterator[threading.Event]:
     """Ctrl+C and closing the terminal ask the work to stop instead of breaking it off."""
     stop = threading.Event()
-    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-    before = {s: signal.signal(s, lambda *_: stop.set()) for s in signals}
+    before = {s: signal.signal(s, lambda *_: stop.set()) for s in STOP_SIGNALS}
     try:
         yield stop
     finally:
@@ -45,16 +45,17 @@ def _stoppable() -> Iterator[threading.Event]:
 @contextlib.contextmanager
 def _progress(doing: str) -> Iterator:
     """One line that is written over, only when someone is watching."""
-    watched = sys.stderr.isatty()
+    watched, width = sys.stderr.isatty(), shutil.get_terminal_size().columns - 1
 
-    def show(now: Progress) -> None:
-        if watched:
-            print(f"\r\033[K{doing} {now.done}/{now.total}  {now.latest}", end="", file=sys.stderr, flush=True)
+    def write(text: str) -> None:
+        if watched:  # spaces instead of an escape code, which older Windows consoles print as it is
+            print("\r" + text[:width].ljust(width), end="", file=sys.stderr, flush=True)
     try:
-        yield show
+        yield lambda now: write(f"{doing} {now.done}/{now.total}  {now.latest}")
     finally:
+        write("")
         if watched:
-            print("\r\033[K", end="", file=sys.stderr, flush=True)
+            print("\r", end="", file=sys.stderr, flush=True)
 
 
 def _ask(question: str) -> str | None:
@@ -71,7 +72,7 @@ def _report(run: Run, folder: Path | None, state: Path, write: bool, show: bool)
     """Beside the records of the library, or in the temporary folder when nothing may be written there."""
     file = state / "runs" / f"{run.id}.html" if folder and write else Path(tempfile.gettempdir()) / f"srt-fixing-{run.id}.html"
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(page(run, folder, not write), encoding="utf-8")
+    file.write_text(page(run, folder, not write), encoding="utf-8", newline="\n")
     print(f"\nFull report (Arabic): {file.as_uri()}")
     if show:
         webbrowser.open(file.as_uri())
@@ -166,15 +167,16 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if os.name != "posix":
-        _complain("Works on macOS and Linux. On Windows, use WSL.")
-        return MISUSED
+    for stream in (sys.stdout, sys.stderr):  # a name the terminal cannot show must not end the run
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     if argv and argv[0] not in (*COMMANDS, "-h", "--help", "--version"):
         argv = ["check", *argv]
     args = _parser().parse_args(argv)
 
     args.path = args.path.expanduser().resolve()
     args.state = args.state.expanduser().resolve() if args.state else args.path / ".srt-fixing"
+    args.only = getattr(args, "only", "").replace(os.sep, "/")  # as names are kept
     video = args.command == "check" and args.path.is_file() and args.path.suffix.lower() in VIDEO_SUFFIXES
     if not args.path.is_dir() and not video:
         wanted = "Not a folder or a known kind of video" if args.command == "check" else "This command needs a folder"
@@ -184,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         _complain(f"Missing: {', '.join(missing)}. Install ffmpeg first.")
         return MISUSED
-    if args.command == "check" and not shutil.which("tesseract"):
+    if args.command == "check" and not find_tesseract():
         _complain("tesseract is not installed, so English picture subtitles (PGS) are used for their times only.")
     try:
         return args.action(args)

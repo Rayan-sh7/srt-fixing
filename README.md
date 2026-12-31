@@ -18,13 +18,23 @@ Jellyfin picks it up by its name. In other players, choose it as an external sub
 
 ## Install
 
-You need macOS or Linux (on Windows, use WSL), Python 3.11 or newer, and ffmpeg. Tesseract is optional: it
+You need macOS, Linux or Windows 10/11, Python 3.11 or newer, and ffmpeg. Tesseract is optional: it
 reads English subtitles that are stored as pictures (PGS).
 
 ```bash
 brew install ffmpeg tesseract pipx        # macOS
 sudo apt install ffmpeg tesseract-ocr pipx   # Debian, Ubuntu
 ```
+
+On Windows, in PowerShell. Open a new window after the last step, so it finds the new programs:
+
+```powershell
+winget install Python.Python.3.13 Gyan.FFmpeg UB-Mannheim.TesseractOCR
+py -m pip install --user pipx
+py -m pipx ensurepath
+```
+
+Then, on every system:
 
 ```bash
 pipx install git+https://github.com/Rayan-sh7/srt-fixing
@@ -41,6 +51,8 @@ srt-fixing ~/Movies --all            # check everything again
 srt-fixing review ~/Movies           # decide the doubtful cases
 srt-fixing embed ~/Movies            # put the corrected subtitles inside the videos
 ```
+
+On Windows, write the folder as usual: `srt-fixing "D:\My Films"`.
 
 The terminal shows a short summary:
 
@@ -90,7 +102,7 @@ Press Ctrl+C to stop. Finished videos are remembered, and the next run continues
 - Without an English track, a subtitle is accepted only if it already sits clearly on the speech. It is not repaired.
 - Subtitles stored as pictures cannot be corrected when they are the Arabic ones.
 - Credit removal knows common Arabic and English wordings, so an unusual one may stay.
-- `embed` supports `.mkv`, `.mp4` and `.m4v`.
+- `embed` supports `.mkv`, `.mp4` and `.m4v`. On Windows, close the video in your player first.
 - The report is in Arabic only, and the terminal in English only.
 
 ## Development

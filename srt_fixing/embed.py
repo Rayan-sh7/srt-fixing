@@ -17,8 +17,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .cleanup import plain
-from .library import NICENESS, Progress, load_state, output_of, save_state, signature_of
+from .library import Progress, load_state, output_of, save_state, signature_of
 from .models import Block
+from .system import UTF8, WINDOWS, start_quietly
 from .tracks import EMBED_TITLE, extract_tracks, list_tracks, read_srt, write_srt
 
 log = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ class EmbedRun:
 # ── Reading ───────────────────────────────────────────────────────────────────
 def _probe(video: Path) -> dict:
     done = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_chapters", "-show_format",
-                           "-show_data_hash", "md5", "-of", "json", str(video)], capture_output=True, text=True, timeout=120, check=True)
+                           "-show_data_hash", "md5", "-of", "json", str(video)], capture_output=True, **UTF8, timeout=120, check=True)
     return json.loads(done.stdout)
 
 
@@ -78,10 +79,8 @@ def _facts(stream: dict) -> dict:
 # ── Working ───────────────────────────────────────────────────────────────────
 def _run(command: list[str], stop: threading.Event) -> str:
     """ffmpeg at low priority; gives up at once when asked to stop."""
-    with tempfile.TemporaryFile("w+") as errors, tempfile.TemporaryFile("w+") as output:
-        process = subprocess.Popen(["nice", "-n", str(NICENESS), "ffmpeg", "-v", "error", "-nostdin", *command],
-                                   stdout=output, stderr=errors, text=True,
-                                   process_group=0)  # Ctrl+C comes through `stop`, not straight to ffmpeg
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as errors, tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as output:
+        process = start_quietly(["ffmpeg", "-v", "error", "-nostdin", *command], stdout=output, stderr=errors)
         try:
             while process.poll() is None:
                 if stop.wait(0.2):
@@ -158,6 +157,8 @@ def embed_video(video: Path, subtitle: Path, stop: threading.Event | None = None
     stop, codec = stop or threading.Event(), SUBTITLE_CODECS.get(video.suffix.lower())
     if codec is None:
         raise CannotEmbed(f"{video.suffix} files cannot hold it")
+    if WINDOWS and not os.access(video, os.W_OK):
+        raise CannotEmbed("the video is marked read-only")
     size, signature = video.stat().st_size, signature_of(video)
     if shutil.disk_usage(video.parent).free < size + SPARE_BYTES:
         raise CannotEmbed("not enough free space")
@@ -190,10 +191,13 @@ def embed_video(video: Path, subtitle: Path, stop: threading.Event | None = None
             _check_copy(video, copy, before, kept, _fingerprints(report), blocks, Path(folder), stop)
         if signature_of(video) != signature:
             raise CannotEmbed("the video changed while embedding")
-        shutil.copymode(video, copy)
-        with copy.open("rb") as handle:
+        with copy.open("r+b") as handle:  # Windows can only flush a file that is open for writing
             os.fsync(handle.fileno())
-        os.replace(copy, video)
+        shutil.copymode(video, copy)
+        try:
+            os.replace(copy, video)
+        except PermissionError:
+            raise CannotEmbed("the video is open in another program, or may not be changed") from None
     finally:
         copy.unlink(missing_ok=True)
     subtitle.unlink(missing_ok=True)

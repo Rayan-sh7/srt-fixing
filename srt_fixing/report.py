@@ -1,7 +1,6 @@
 """The Arabic report: one HTML file that needs nothing else. Every number comes straight from the measurements."""
 
 import re
-import shlex
 from datetime import datetime
 from html import escape
 from importlib.resources import files
@@ -9,6 +8,7 @@ from pathlib import Path, PurePosixPath
 
 from .library import Line, Reminder, Run, VideoResult
 from .models import Quality
+from .system import quoted
 
 GROUPS = {"review": ("تحتاج قرارك", "!"), "error": ("خطأ", "×"), "fixed": ("انصلحت", "✓"),
           "skipped": ("متروكة", "–"), "healthy": ("سليمة", "✓")}
@@ -176,7 +176,7 @@ def page(run: Run, folder: Path | None, dry: bool = False) -> str:
     banners = ["تجربة فقط: ما انكتب أي ملف بجانب الفيديوهات."] * dry
     banners += ["توقف الفحص قبل ما يكمل. شغّل نفس الأمر ويكمل الباقي."] * run.stopped
     if folder and not dry:
-        hint = f'<p class="hint">عشان تقرر فيها، شغّل: <code dir="ltr">srt-fixing review {escape(shlex.quote(str(folder)))}</code></p>'
+        hint = f'<p class="hint">عشان تقرر فيها، شغّل: <code dir="ltr">srt-fixing review {escape(quoted(folder))}</code></p>'
     else:
         hint = '<p class="hint">عشان تقرر فيها، افحص المجلد كامل ثم شغّل <code dir="ltr">srt-fixing review</code>.</p>'
     filters = "".join(f'<button type="button" aria-pressed="false" data-show="{status}"><span class="icon {status}" aria-hidden="true">'

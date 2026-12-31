@@ -26,6 +26,7 @@ class Base(unittest.TestCase):
         self.replace("tempfile.gettempdir", return_value=str(self.temp))
         self.browser = self.replace("webbrowser.open")
         self.replace("shutil.which", return_value="/bin/tool")
+        self.tesseract = self.replace("find_tesseract", return_value="/bin/tool")
 
     def replace(self, name, **options):
         patcher = patch(f"srt_fixing.cli.{name}", **options)
@@ -122,9 +123,9 @@ class Check(Base):
             code, _, err = self.call(self.root)
             self.assertEqual((code, "ffprobe" in err), (2, True))
             self.run_library.assert_not_called()
-        with patch("srt_fixing.cli.shutil.which", side_effect=lambda name: None if name == "tesseract" else name):
-            code, _, err = self.call(self.root)
-            self.assertEqual((code, "tesseract" in err), (0, True))
+        self.tesseract.return_value = None
+        code, _, err = self.call(self.root)
+        self.assertEqual((code, "tesseract" in err), (0, True))
 
     def test_ctrl_c_stops_in_order(self):
         def run(*args):

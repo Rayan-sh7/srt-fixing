@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from .models import Block, Track
+from .system import UTF8
 
 TEXT_CODECS = {"subrip", "ass", "ssa", "mov_text", "webvtt"}
 PGS_CODEC = "hdmv_pgs_subtitle"
@@ -73,7 +74,7 @@ def write_srt(path: Path, blocks: list[Block]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
     try:
-        temp.write_text(format_srt(blocks), encoding="utf-8")
+        temp.write_text(format_srt(blocks), encoding="utf-8", newline="\n")
         os.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
@@ -114,7 +115,7 @@ def list_tracks(video: Path) -> list[Track]:
         ["ffprobe", "-v", "error", "-select_streams", "s", "-show_entries",
          "stream=index,codec_name:stream_tags=language,title,handler_name:stream_disposition=forced,hearing_impaired",
          "-of", "json", str(video)],
-        capture_output=True, text=True, timeout=60, check=True,
+        capture_output=True, **UTF8, timeout=60, check=True,
     )
     tracks = []
     for s in json.loads(done.stdout).get("streams", []):
@@ -134,7 +135,7 @@ def pick_audio(video: Path) -> int:
     done = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
          "stream=index:stream_tags=language,title:stream_disposition=comment,visual_impaired", "-of", "json", str(video)],
-        capture_output=True, text=True, timeout=60, check=True,
+        capture_output=True, **UTF8, timeout=60, check=True,
     )
     for place, stream in enumerate(json.loads(done.stdout).get("streams", [])):
         tags, flags = stream.get("tags", {}), stream.get("disposition", {})
@@ -165,7 +166,7 @@ def extract_tracks(video: Path, tracks: list[Track], outdir: Path) -> dict[int, 
         files[t.index] = outdir / f"{t.index}{'.mkv' if is_pgs else '.srt'}"
         command += ["-map", f"0:{t.index}", "-c:s", "copy" if is_pgs else "srt", str(files[t.index])]
     if files:
-        subprocess.run(command, capture_output=True, text=True, timeout=1800, check=True)
+        subprocess.run(command, capture_output=True, **UTF8, timeout=1800, check=True)
     return files
 
 
@@ -173,7 +174,7 @@ def read_pgs_times(path: Path) -> list[Block]:
     """Show/hide times of picture subtitles, read from packet times. Texts are empty."""
     done = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "packet=pts_time,size", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True, timeout=300, check=True,
+        capture_output=True, **UTF8, timeout=300, check=True,
     )
     packets = [(float(t), int(size)) for t, size in (line.split(",")[:2] for line in done.stdout.split())]
     blocks = []
