@@ -122,8 +122,9 @@ class Check(Base):
 
     def test_without_tesseract_it_continues_and_says_so(self):
         self.tesseract.return_value = None
-        code, _, err = self.call(self.root)
-        self.assertEqual((code, "tesseract" in err), (0, True))
+        with patch("srt_fixing.cli.manual_install", side_effect=lambda names: f"how to get {names}"):
+            code, _, err = self.call(self.root)
+        self.assertEqual((code, "how to get ['tesseract']" in err), (0, True))
         self.install.assert_not_called()
 
     def test_ctrl_c_stops_in_order(self):

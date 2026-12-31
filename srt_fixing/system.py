@@ -43,10 +43,12 @@ def manual_install(names: list[str]) -> str:
     if commands:
         return "\n".join(["Install it with:", *(f"  {' '.join(command)}" for command in commands)])
     if WINDOWS:
-        return "Install ffmpeg from https://ffmpeg.org/download.html and add it to the PATH."
+        pages = {"ffmpeg": "https://ffmpeg.org/download.html", "tesseract": "https://github.com/UB-Mannheim/tesseract/wiki"}
+        return "\n".join(f"Install {name} from {pages[name]}" + " and add it to the PATH." * (name == "ffmpeg") for name in names)
     if sys.platform == "darwin":
         return f"Install Homebrew from https://brew.sh, then run:\n  brew install {' '.join(names)}"
-    return "Install ffmpeg with your package manager, for example:\n  sudo apt install ffmpeg tesseract-ocr"
+    packages = " ".join({"tesseract": "tesseract-ocr"}.get(name, name) for name in names)
+    return f"Install it with your package manager, for example:\n  sudo apt install {packages}"
 
 
 def install(command: list[str]) -> None:

@@ -98,6 +98,8 @@ class Programs(unittest.TestCase):
             with patch.object(system, "WINDOWS", windows), patch.object(system.sys, "platform", platform), \
                     patch.object(system.shutil, "which", return_value=None):
                 self.assertEqual(system.install_commands(both), [])
+                self.assertIn("tesseract", system.manual_install(["tesseract"]))
+                self.assertNotIn("ffmpeg", system.manual_install(["tesseract"]))
 
     def test_refreshing_the_path_only_adds_to_it(self):
         with patch.dict(os.environ, {"PATH": "first"}):

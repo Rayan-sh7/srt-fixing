@@ -217,7 +217,8 @@ def main(argv: list[str] | None = None) -> int:
         if not _ready():
             return MISUSED
         if args.command == "check" and not find_tesseract():
-            _complain("tesseract is not installed, so English picture subtitles (PGS) are used for their times only.")
+            _complain("tesseract is not installed, so English picture subtitles (PGS) are used for their times only.\n"
+                      + manual_install(["tesseract"]) + "\n")
         return args.action(args)
     except KeyboardInterrupt:
         print()
