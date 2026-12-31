@@ -29,6 +29,7 @@ SPARE_BYTES = 2_000_000_000   # must stay free on top of the copy
 WORKING = ".embedding"        # hidden files with this in their name are our unfinished copies
 TIME_LIMIT = 0.06             # seconds a line may shift inside the video
 START_LIMIT = 0.05            # seconds a track may shift against the others
+TOGETHER_LIMIT = 0.15         # seconds all tracks may shift together
 LENGTH_LIMIT = 1.0            # seconds the whole video may differ
 PICTURE_SECONDS = 3           # decoded from the original and the copy, which must show the same
 CHAPTER_CODEC = "bin_data"    # mp4 keeps chapter names as a data track, which is written anew
@@ -134,7 +135,9 @@ def _check_copy(video: Path, copy: Path, before: dict, kept: list[dict], fingerp
     starts = [sorted((mark, float(s.get("start_time", 0))) for s, mark in zip(streams, prints, strict=True)
                      if s["codec_type"] in ("audio", "video") and not s["disposition"].get("attached_pic"))
               for streams, prints in ((kept, fingerprints), (others, found))]
-    if any(abs(a[1] - b[1]) > START_LIMIT for a, b in zip(*starts, strict=True)):
+    # some versions of ffmpeg let everything start a little later, to make room for the lead-in of the sound
+    moves = [b[1] - a[1] for a, b in zip(*starts, strict=True)]
+    if moves and (max(moves) - min(moves) > START_LIMIT or max(map(abs, moves)) > TOGETHER_LIMIT):
         raise CannotEmbed("sound and picture moved apart in the copy")
     if abs(float(after["format"]["duration"]) - float(before["format"]["duration"])) > LENGTH_LIMIT:
         raise CannotEmbed("the copy has another length")

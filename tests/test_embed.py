@@ -87,6 +87,22 @@ class Embedding(unittest.TestCase):
         embed_video(video, output_of(video))
         self.assertEqual(len(self.subtitles(video)), 3)
 
+    def moved(self, seconds):
+        """The copy as some versions of ffmpeg write it: everything starts a little later, together."""
+        def fake(path, probe=embed._probe):
+            facts = probe(path)
+            if embed.WORKING in path.name:
+                for stream in facts["streams"]:
+                    stream["start_time"] = str(float(stream.get("start_time", 0)) + seconds)
+            return facts
+        return patch.object(embed, "_probe", fake)
+
+    def test_all_tracks_may_move_together_a_little(self):
+        video = self.video()
+        with self.moved(0.064):
+            embed_video(video, output_of(video))
+        self.assertEqual(len(self.subtitles(video)), 3)
+
     def test_any_doubt_leaves_the_video_alone(self):
         video = self.video()
         before = video.read_bytes()
@@ -104,6 +120,7 @@ class Embedding(unittest.TestCase):
             "content": patch.object(embed, "_fingerprints", side_effect=[["v,MD5=1"], ["v,MD5=2"]]),
             "description": altered(lambda f: f["streams"][0].update(color_transfer="other")),
             "sync": altered(lambda f: f["streams"][1].update(start_time="0.0")),
+            "all moved far": self.moved(0.5),
             "length": altered(lambda f: f["format"].update(duration="3")),
             "chapters": altered(lambda f: f["chapters"].append({})),
             "pictures": patch.object(embed, "_pictures", side_effect=["a", "b"]),
