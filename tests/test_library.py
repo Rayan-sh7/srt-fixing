@@ -210,6 +210,13 @@ class RunLibrary(Base):
         saved = json.loads((self.state / "runs" / f"{run.id}.json").read_text(encoding="utf-8"))
         self.assertEqual([r["path"] for r in saved["results"]], ["Show/A.mkv"])
 
+    def test_a_run_without_results_is_not_written_down(self):
+        self.video()
+        stop = threading.Event()
+        stop.set()
+        self.assertTrue(self.run_all(stop=stop).stopped)
+        self.assertFalse(self.state.exists())
+
     def test_dry_run_leaves_nothing_behind(self):
         self.video()
         run = self.run_all(write=False)

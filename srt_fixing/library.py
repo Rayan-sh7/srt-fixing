@@ -388,6 +388,6 @@ def run_library(root: Path, state_dir: Path, only: str = "", force: bool = False
         temp.cleanup()
     run.results.sort(key=lambda r: r.path)
     run.seconds = round(time.monotonic() - began, 1)
-    if write:
+    if write and run.results:
         _save(state_dir / "runs" / f"{run.id}.json", asdict(run))
     return run
