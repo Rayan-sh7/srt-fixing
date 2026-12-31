@@ -122,7 +122,7 @@ def check(args: argparse.Namespace) -> int:
     unread = sum(r.unread for r in run.results)
     if unread:
         print(f"\nOptional: {plural(unread, 'video')} {'has' if unread == 1 else 'have'} English subtitles made of pictures. The result is usually "
-              f"good without reading them; with tesseract the match is a little more exact.\n{manual_install(['tesseract'])}\nThen check again with --all.")
+              f"good without reading them; with tesseract the match is a little more exact.\n{manual_install(['tesseract'])}\nThen check again{' with --all' if folder else ''}.")
     if not write:
         print("Dry run: nothing was written beside your videos.")
     if run.stopped:

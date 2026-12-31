@@ -127,6 +127,11 @@ class Check(Base):
         code, out, _ = self.call(self.root)
         self.assertEqual((code, "how to get ['tesseract']" in out, "1 video has" in out), (0, True, True))
         how.assert_called_once()
+        self.assertIn("again with --all", out)
+        video = self.root / "A.mkv"
+        video.write_bytes(b"video")
+        self.replace("check_video", return_value=replace(FIXED, unread=True))
+        self.assertIn("check again.", self.call(video)[1])  # a single video is always checked
         self.install.assert_not_called()
 
     def test_ctrl_c_stops_in_order(self):
