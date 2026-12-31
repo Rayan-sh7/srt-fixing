@@ -18,27 +18,31 @@ Jellyfin picks it up by its name. In other players, choose it as an external sub
 
 ## Install
 
-You need macOS, Linux or Windows 10/11, Python 3.11 or newer, and ffmpeg. Tesseract is optional: it
-reads English subtitles that are stored as pictures (PGS).
+You need macOS, Linux or Windows 10/11, and Python 3.11 or newer. First get pipx:
 
 ```bash
-brew install ffmpeg tesseract pipx        # macOS
-sudo apt install ffmpeg tesseract-ocr pipx   # Debian, Ubuntu
+brew install pipx                            # macOS
+sudo apt install pipx ffmpeg tesseract-ocr   # Debian, Ubuntu
 ```
 
-On Windows, in PowerShell. Open a new window after the last step, so it finds the new programs:
+On Windows, in PowerShell. Open a new window after each step, so it finds the new programs:
 
 ```powershell
-winget install Python.Python.3.13 Gyan.FFmpeg UB-Mannheim.TesseractOCR
-py -m pip install --user pipx
-py -m pipx ensurepath
+winget install --exact --id Python.Python.3.13
+```
+
+```powershell
+py -m pip install --user pipx; py -m pipx ensurepath
 ```
 
 Then, on every system:
 
 ```bash
-pipx install git+https://github.com/Rayan-sh7/srt-fixing
+pipx install https://github.com/Rayan-sh7/srt-fixing/archive/refs/heads/main.zip
 ```
+
+The program also needs ffmpeg, and can use Tesseract to read English subtitles that are stored as pictures
+(PGS). On macOS with Homebrew and on Windows, it offers to install both the first time you run it.
 
 ## Use
 

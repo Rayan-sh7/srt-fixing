@@ -17,7 +17,7 @@ from . import __version__
 from .embed import SPARE_BYTES, embed_library, embeddable
 from .library import VIDEO_SUFFIXES, Progress, Run, check_video, decide, open_cases, run_library
 from .report import page
-from .system import STOP_SIGNALS, find_tesseract
+from .system import STOP_SIGNALS, find_tesseract, install, install_commands, manual_install, refresh_path
 from .terminal import OUTCOMES, case_text, embed_summary, plural, summary
 
 COMMANDS = ("check", "review", "embed")
@@ -65,6 +65,37 @@ def _ask(question: str) -> str | None:
     except EOFError:
         print()
         return None
+
+
+def _someone_is_there() -> bool:
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
+def _ready() -> bool:
+    """ffmpeg is there, or gets installed after a yes."""
+    def lacking() -> bool:
+        return not (shutil.which("ffmpeg") and shutil.which("ffprobe"))
+
+    if lacking():
+        refresh_path()
+    if not lacking():
+        return True
+    wanted = ["ffmpeg"] + ["tesseract"] * (not find_tesseract())
+    commands = install_commands(wanted)
+    _complain("ffmpeg is needed to read videos, and it is not installed.")
+    if commands and _someone_is_there():
+        print("\n".join(["It can be installed now with:", *(f"  {' '.join(command)}" for command in commands)]))
+        if "tesseract" in wanted:
+            print("tesseract is optional: it reads English subtitles that are stored as pictures.")
+        if _ask("\nInstall now? [y/N] ") in ("y", "yes"):
+            for command in commands:
+                install(command)
+            refresh_path()
+            if not lacking():
+                return True
+            _complain("\nffmpeg is still missing. The messages above should say why.")
+    _complain(manual_install(wanted))
+    return False
 
 
 # ── Commands ──────────────────────────────────────────────────────────────────
@@ -182,13 +213,11 @@ def main(argv: list[str] | None = None) -> int:
         wanted = "Not a folder or a known kind of video" if args.command == "check" else "This command needs a folder"
         _complain(f"{wanted if args.path.exists() else 'Not found'}: {args.path}")
         return MISUSED
-    missing = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
-    if missing:
-        _complain(f"Missing: {', '.join(missing)}. Install ffmpeg first.")
-        return MISUSED
-    if args.command == "check" and not find_tesseract():
-        _complain("tesseract is not installed, so English picture subtitles (PGS) are used for their times only.")
     try:
+        if not _ready():
+            return MISUSED
+        if args.command == "check" and not find_tesseract():
+            _complain("tesseract is not installed, so English picture subtitles (PGS) are used for their times only.")
         return args.action(args)
     except KeyboardInterrupt:
         print()

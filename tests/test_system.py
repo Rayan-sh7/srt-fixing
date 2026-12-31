@@ -84,6 +84,30 @@ class Programs(unittest.TestCase):
             with patch.object(system, "WINDOWS", False):
                 self.assertIsNone(system.find_tesseract())
 
+    def test_install_commands_use_the_installer_of_the_system(self):
+        both = ["ffmpeg", "tesseract"]
+        for windows, platform, installer, wanted in (
+                (False, "darwin", "brew", [["brew", "install", "ffmpeg", "tesseract"]]),
+                (True, "win32", "winget", [["winget", "install", "--exact", "--id", "Gyan.FFmpeg"],
+                                           ["winget", "install", "--exact", "--id", "UB-Mannheim.TesseractOCR"]]),
+                (False, "linux", "apt", [])):
+            with patch.object(system, "WINDOWS", windows), patch.object(system.sys, "platform", platform), \
+                    patch.object(system.shutil, "which", side_effect=lambda name: name if name == installer else None):
+                self.assertEqual(system.install_commands(both), wanted, platform)
+                self.assertIn("ffmpeg", system.manual_install(both).lower())
+            with patch.object(system, "WINDOWS", windows), patch.object(system.sys, "platform", platform), \
+                    patch.object(system.shutil, "which", return_value=None):
+                self.assertEqual(system.install_commands(both), [])
+
+    def test_refreshing_the_path_only_adds_to_it(self):
+        with patch.dict(os.environ, {"PATH": "first"}):
+            system.refresh_path()
+            parts = os.environ["PATH"].split(os.pathsep)
+            self.assertEqual(parts[0], "first")
+            self.assertEqual(any("system32" in p.lower() for p in parts), system.WINDOWS)
+            system.refresh_path()
+            self.assertEqual(os.environ["PATH"].split(os.pathsep), parts)
+
 
 if __name__ == "__main__":
     unittest.main()

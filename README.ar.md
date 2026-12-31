@@ -21,25 +21,27 @@ Show S01E03.fixed.ar.srt   <- new
 
 ## التثبيت
 
-تحتاج macOS أو Linux أو ويندوز 10/11، وPython 3.11 أو أحدث، وffmpeg. أما Tesseract فاختياري: يقرأ الترجمة الإنجليزية المخزنة كصور (PGS).
+تحتاج macOS أو Linux أو ويندوز 10/11، وPython 3.11 أو أحدث. أول شيء ثبّت pipx:
 
 </div>
 
 ```bash
-brew install ffmpeg tesseract pipx        # macOS
-sudo apt install ffmpeg tesseract-ocr pipx   # Debian, Ubuntu
+brew install pipx                            # macOS
+sudo apt install pipx ffmpeg tesseract-ocr   # Debian, Ubuntu
 ```
 
 <div dir="rtl">
 
-على ويندوز، في PowerShell. افتح نافذة جديدة بعد آخر خطوة عشان يلقى البرامج الجديدة:
+على ويندوز، في PowerShell. افتح نافذة جديدة بعد كل خطوة عشان يلقى البرامج الجديدة:
 
 </div>
 
 ```powershell
-winget install Python.Python.3.13 Gyan.FFmpeg UB-Mannheim.TesseractOCR
-py -m pip install --user pipx
-py -m pipx ensurepath
+winget install --exact --id Python.Python.3.13
+```
+
+```powershell
+py -m pip install --user pipx; py -m pipx ensurepath
 ```
 
 <div dir="rtl">
@@ -49,10 +51,12 @@ py -m pipx ensurepath
 </div>
 
 ```bash
-pipx install git+https://github.com/Rayan-sh7/srt-fixing
+pipx install https://github.com/Rayan-sh7/srt-fixing/archive/refs/heads/main.zip
 ```
 
 <div dir="rtl">
+
+البرنامج يحتاج ffmpeg، ويستفيد من Tesseract في قراءة الترجمة الإنجليزية المخزنة كصور (PGS). على ماك مع Homebrew وعلى ويندوز، يعرض عليك تثبيتهما أول مرة تشغله.
 
 ## الاستخدام
 

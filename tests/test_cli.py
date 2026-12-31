@@ -27,6 +27,8 @@ class Base(unittest.TestCase):
         self.browser = self.replace("webbrowser.open")
         self.replace("shutil.which", return_value="/bin/tool")
         self.tesseract = self.replace("find_tesseract", return_value="/bin/tool")
+        self.install = self.replace("install")  # nothing is ever installed by a test
+        self.replace("refresh_path")
 
     def replace(self, name, **options):
         patcher = patch(f"srt_fixing.cli.{name}", **options)
@@ -118,14 +120,11 @@ class Check(Base):
         self.assertEqual(self.call()[0], 2)
         self.run_library.assert_not_called()
 
-    def test_missing_programs(self):
-        with patch("srt_fixing.cli.shutil.which", side_effect=lambda name: None if name == "ffprobe" else name):
-            code, _, err = self.call(self.root)
-            self.assertEqual((code, "ffprobe" in err), (2, True))
-            self.run_library.assert_not_called()
+    def test_without_tesseract_it_continues_and_says_so(self):
         self.tesseract.return_value = None
         code, _, err = self.call(self.root)
         self.assertEqual((code, "tesseract" in err), (0, True))
+        self.install.assert_not_called()
 
     def test_ctrl_c_stops_in_order(self):
         def run(*args):
@@ -135,6 +134,52 @@ class Check(Base):
         before = signal.getsignal(signal.SIGINT)
         self.assertEqual(self.call(self.root)[0], 130)
         self.assertEqual(signal.getsignal(signal.SIGINT), before)
+
+
+class Installing(Base):
+    def setUp(self):
+        super().setUp()
+        self.run_library = self.replace("run_library", return_value=Run("r1", results=[FIXED]))
+        self.present = {"ffmpeg"}  # ffprobe is not there
+        self.replace("shutil.which", side_effect=lambda name: name if name in self.present else None)
+        self.commands = self.replace("install_commands", return_value=[["brew", "install", "ffmpeg"]])
+        self.replace("manual_install", return_value="do it by hand")
+        self.watched = self.replace("_someone_is_there", return_value=True)
+
+    def test_after_a_yes_it_installs_and_goes_on(self):
+        self.install.side_effect = lambda command: self.present.add("ffprobe")
+        code, out, _ = self.call(self.root, answers=["y"])
+        self.install.assert_called_once_with(["brew", "install", "ffmpeg"])
+        self.assertEqual((code, self.run_library.call_count), (0, 1))
+        self.assertIn("brew install ffmpeg", out)  # shown before asking
+
+    def test_only_a_clear_yes_installs(self):
+        for answers in ([], [""], ["n"]):
+            code, _, err = self.call(self.root, answers=answers)
+            self.assertEqual((code, "do it by hand" in err), (2, True))
+        self.install.assert_not_called()
+        self.run_library.assert_not_called()
+
+    def test_a_failed_installation_is_not_hidden(self):
+        code, _, err = self.call(self.root, answers=["y"])
+        self.assertEqual((code, self.install.call_count), (2, 1))
+        self.assertIn("still missing", err)
+
+    def test_nobody_to_ask_or_no_installer(self):
+        self.watched.return_value = False
+        self.assertEqual(self.call(self.root, answers=["y"])[0], 2)
+        self.watched.return_value = True
+        self.commands.return_value = []
+        code, _, err = self.call(self.root, answers=["y"])
+        self.assertEqual((code, "do it by hand" in err), (2, True))
+        self.install.assert_not_called()
+
+    def test_tesseract_comes_along_only_when_it_is_missing(self):
+        self.call(self.root)
+        self.assertEqual(self.commands.call_args.args[0], ["ffmpeg"])
+        self.tesseract.return_value = None
+        self.call(self.root)
+        self.assertEqual(self.commands.call_args.args[0], ["ffmpeg", "tesseract"])
 
 
 class Review(Base):

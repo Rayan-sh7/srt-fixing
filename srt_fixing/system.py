@@ -14,6 +14,7 @@ from pathlib import Path
 WINDOWS = os.name == "nt"
 NICENESS = 10
 UTF8 = {"text": True, "encoding": "utf-8", "errors": "replace"}  # what ffmpeg writes, whatever the system's own encoding is
+WINGET = {"ffmpeg": "Gyan.FFmpeg", "tesseract": "UB-Mannheim.TesseractOCR"}
 _STOP_SECONDS = 10
 
 # Ctrl+C, and closing the terminal; each system has only some of them
@@ -26,6 +27,45 @@ def find_tesseract() -> str | None:
     found = shutil.which("tesseract")
     usual = Path(os.environ.get("ProgramFiles", "")) / "Tesseract-OCR" / "tesseract.exe"
     return found or (str(usual) if WINDOWS and usual.is_file() else None)
+
+
+def install_commands(names: list[str]) -> list[list[str]]:
+    """How to install ffmpeg or tesseract here; empty where the user has to do it."""
+    if WINDOWS and shutil.which("winget"):
+        return [["winget", "install", "--exact", "--id", WINGET[name]] for name in names]
+    if sys.platform == "darwin" and shutil.which("brew"):
+        return [["brew", "install", *names]]
+    return []
+
+
+def manual_install(names: list[str]) -> str:
+    commands = install_commands(names)
+    if commands:
+        return "\n".join(["Install it with:", *(f"  {' '.join(command)}" for command in commands)])
+    if WINDOWS:
+        return "Install ffmpeg from https://ffmpeg.org/download.html and add it to the PATH."
+    if sys.platform == "darwin":
+        return f"Install Homebrew from https://brew.sh, then run:\n  brew install {' '.join(names)}"
+    return "Install ffmpeg with your package manager, for example:\n  sudo apt install ffmpeg tesseract-ocr"
+
+
+def install(command: list[str]) -> None:
+    """In plain sight: the installer shows its progress and asks its own questions."""
+    subprocess.run(command)
+
+
+def refresh_path() -> None:
+    """A Windows terminal that was open before an installation does not know the new programs yet."""
+    if not WINDOWS:
+        return
+    import winreg
+    known = os.environ.get("PATH", "").split(os.pathsep)
+    for root, key in ((winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                      (winreg.HKEY_CURRENT_USER, "Environment")):
+        with contextlib.suppress(OSError), winreg.OpenKey(root, key) as opened:
+            added = os.path.expandvars(winreg.QueryValueEx(opened, "Path")[0]).split(os.pathsep)
+            known += [folder for folder in added if folder and folder not in known]
+    os.environ["PATH"] = os.pathsep.join(known)
 
 
 def start_quietly(command: list[str], **options) -> subprocess.Popen:
