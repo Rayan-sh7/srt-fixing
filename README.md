@@ -2,8 +2,8 @@
 
 <a href="README.ar.md"><img src="docs/read-arabic.svg" alt="اقرأ بالعربية" height="36"></a>
 
-Fixes the timing of Arabic subtitles and removes credit lines, for one video or a whole library. It runs
-entirely on your computer and never changes your original files.
+Fixes the timing of Arabic subtitles and removes credit lines, for one video or a whole library. It works
+on macOS, Windows and Linux, entirely on your computer, and leaves your original files as they are.
 
 Arabic subtitles are often made for another release of the video, so they start late, run at the wrong speed,
 or jump after a cut scene. SRT Fixing compares the Arabic track with the English one in the same video, checks
@@ -21,11 +21,11 @@ Jellyfin picks it up by its name. In other players, choose it as an external sub
 You need macOS, Linux or Windows 10/11, and Python 3.11 or newer. First get pipx:
 
 ```bash
-brew install pipx              # macOS
-sudo apt install pipx ffmpeg   # Debian, Ubuntu
+brew install pipx && pipx ensurepath              # macOS
+sudo apt install pipx ffmpeg && pipx ensurepath   # Debian, Ubuntu
 ```
 
-On Windows, in PowerShell. Open a new window after each step, so it finds the new programs:
+On Windows, use PowerShell, and open a new window after each step so it finds the new programs:
 
 ```powershell
 winget install --exact --id Python.Python.3.13
@@ -35,11 +35,13 @@ winget install --exact --id Python.Python.3.13
 py -m pip install --user pipx; py -m pipx ensurepath
 ```
 
-Then, on every system:
+Then, in a new terminal window on any system:
 
 ```bash
 pipx install https://github.com/Rayan-sh7/srt-fixing/archive/refs/heads/main.zip
 ```
+
+To update later, run the same command with `--force` at the end.
 
 The program also needs ffmpeg. On macOS with Homebrew and on Windows, it offers to install it the first time
 you run it.
@@ -86,6 +88,12 @@ right away.
 ![The report, with made-up names](docs/report.jpg)
 
 Press Ctrl+C to stop. Finished videos are remembered, and the next run continues with the rest.
+
+### The `.srt-fixing` folder
+
+After checking a folder you will find `.srt-fixing` inside it. macOS and Linux hide it, Windows shows it. It holds
+`state.json`, which remembers what was checked, and the reports in `runs`. You may delete it: your videos and
+subtitles are not affected, but everything will be checked again and the old reports are gone.
 
 ## How it works
 
