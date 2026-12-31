@@ -17,7 +17,7 @@ from . import __version__
 from .embed import SPARE_BYTES, embed_library, embeddable
 from .library import VIDEO_SUFFIXES, Progress, Run, check_video, decide, open_cases, run_library
 from .report import page
-from .system import STOP_SIGNALS, find_tesseract, install, install_commands, manual_install, refresh_path
+from .system import STOP_SIGNALS, install, install_commands, manual_install, refresh_path
 from .terminal import OUTCOMES, case_text, embed_summary, plural, summary
 
 COMMANDS = ("check", "review", "embed")
@@ -80,13 +80,10 @@ def _ready() -> bool:
         refresh_path()
     if not lacking():
         return True
-    wanted = ["ffmpeg"] + ["tesseract"] * (not find_tesseract())
-    commands = install_commands(wanted)
+    commands = install_commands(["ffmpeg"])
     _complain("ffmpeg is needed to read videos, and it is not installed.")
     if commands and _someone_is_there():
         print("\n".join(["It can be installed now with:", *(f"  {' '.join(command)}" for command in commands)]))
-        if "tesseract" in wanted:
-            print("tesseract is optional: it reads English subtitles that are stored as pictures.")
         if _ask("\nInstall now? [y/N] ") in ("y", "yes"):
             for command in commands:
                 install(command)
@@ -94,7 +91,7 @@ def _ready() -> bool:
             if not lacking():
                 return True
             _complain("\nffmpeg is still missing. The messages above should say why.")
-    _complain(manual_install(wanted))
+    _complain(manual_install(["ffmpeg"]))
     return False
 
 
@@ -122,6 +119,10 @@ def check(args: argparse.Namespace) -> int:
         _report(run, folder, args.state, write, args.open)
     if run.reminders or any(r.status == "review" for r in run.results):
         print("To decide the doubtful ones: " + ("srt-fixing review FOLDER" if folder and write else "check the whole folder, then use srt-fixing review"))
+    unread = sum(r.unread for r in run.results)
+    if unread:
+        print(f"\nOptional: {plural(unread, 'video')} {'has' if unread == 1 else 'have'} English subtitles made of pictures. The result is usually "
+              f"good without reading them; with tesseract the match is a little more exact.\n{manual_install(['tesseract'])}\nThen check again with --all.")
     if not write:
         print("Dry run: nothing was written beside your videos.")
     if run.stopped:
@@ -216,9 +217,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if not _ready():
             return MISUSED
-        if args.command == "check" and not find_tesseract():
-            _complain("tesseract is not installed, so English picture subtitles (PGS) are used for their times only.\n"
-                      + manual_install(["tesseract"]) + "\n")
         return args.action(args)
     except KeyboardInterrupt:
         print()

@@ -120,6 +120,15 @@ class CheckVideo(Base):
         self.assertEqual(check_video(self.video(), self.root).status, "healthy")
         self.assertEqual([p.name for p in (self.root / "Show").iterdir()], ["A.mkv"])
 
+    def test_english_pictures_that_nobody_could_read_are_mentioned(self):
+        self.tracks = [replace(ENGLISH, codec="hdmv_pgs_subtitle"), ARABIC]
+        silent = [Block(b.start, b.end, "") for b in self.reference]
+        with patch.object(library, "read_pgs", return_value=silent), patch.object(library, "find_tesseract", return_value=None):
+            result = check_video(self.video(), self.root)
+        self.assertEqual((result.status, result.unread, len(result.notes)), ("fixed", True, 1))
+        with patch.object(library, "read_pgs", return_value=self.reference), patch.object(library, "find_tesseract", return_value="/bin/t"):
+            self.assertFalse(check_video(self.video(), self.root).unread)
+
     def test_only_persian_is_skipped(self):
         self.inside[3] = [Block(b.start, b.end, "چیزی که می‌خواهی اینجاست") for b in self.truth]
         self.assertEqual(check_video(self.video(), self.root).status, "skipped")

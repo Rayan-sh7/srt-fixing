@@ -26,8 +26,8 @@ Show S01E03.fixed.ar.srt   <- new
 </div>
 
 ```bash
-brew install pipx                            # macOS
-sudo apt install pipx ffmpeg tesseract-ocr   # Debian, Ubuntu
+brew install pipx              # macOS
+sudo apt install pipx ffmpeg   # Debian, Ubuntu
 ```
 
 <div dir="rtl">
@@ -56,7 +56,9 @@ pipx install https://github.com/Rayan-sh7/srt-fixing/archive/refs/heads/main.zip
 
 <div dir="rtl">
 
-البرنامج يحتاج ffmpeg، ويستفيد من Tesseract في قراءة الترجمة الإنجليزية المخزنة كصور (PGS). على ماك مع Homebrew وعلى ويندوز، يعرض عليك تثبيتهما أول مرة تشغله.
+البرنامج يحتاج ffmpeg. على ماك مع Homebrew وعلى ويندوز، يعرض عليك تثبيته أول مرة تشغله.
+
+أما برنامج Tesseract فاختياري. يقرأ الترجمة الإنجليزية المخزنة كصور (PGS). بدونه يستخدم البرنامج توقيتها فقط، وهذا يكفي غالباً. ومعه تكون المطابقة أدق شوي لكن أبطأ. ولو عندك فيديو يستفيد منه، يقول لك البرنامج كيف تثبته.
 
 ## الاستخدام
 

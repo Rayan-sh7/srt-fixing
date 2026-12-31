@@ -21,8 +21,8 @@ Jellyfin picks it up by its name. In other players, choose it as an external sub
 You need macOS, Linux or Windows 10/11, and Python 3.11 or newer. First get pipx:
 
 ```bash
-brew install pipx                            # macOS
-sudo apt install pipx ffmpeg tesseract-ocr   # Debian, Ubuntu
+brew install pipx              # macOS
+sudo apt install pipx ffmpeg   # Debian, Ubuntu
 ```
 
 On Windows, in PowerShell. Open a new window after each step, so it finds the new programs:
@@ -41,8 +41,12 @@ Then, on every system:
 pipx install https://github.com/Rayan-sh7/srt-fixing/archive/refs/heads/main.zip
 ```
 
-The program also needs ffmpeg, and can use Tesseract to read English subtitles that are stored as pictures
-(PGS). On macOS with Homebrew and on Windows, it offers to install both the first time you run it.
+The program also needs ffmpeg. On macOS with Homebrew and on Windows, it offers to install it the first time
+you run it.
+
+Tesseract is optional. It reads English subtitles that are stored as pictures (PGS). Without it, only their times
+are used, which is usually enough; with it, the match is a little more exact and slower. If one of your videos could
+use it, the program tells you how to install it.
 
 ## Use
 

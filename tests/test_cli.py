@@ -3,6 +3,7 @@ import io
 import signal
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,7 +27,6 @@ class Base(unittest.TestCase):
         self.replace("tempfile.gettempdir", return_value=str(self.temp))
         self.browser = self.replace("webbrowser.open")
         self.replace("shutil.which", return_value="/bin/tool")
-        self.tesseract = self.replace("find_tesseract", return_value="/bin/tool")
         self.install = self.replace("install")  # nothing is ever installed by a test
         self.replace("refresh_path")
 
@@ -120,11 +120,13 @@ class Check(Base):
         self.assertEqual(self.call()[0], 2)
         self.run_library.assert_not_called()
 
-    def test_without_tesseract_it_continues_and_says_so(self):
-        self.tesseract.return_value = None
-        with patch("srt_fixing.cli.manual_install", side_effect=lambda names: f"how to get {names}"):
-            code, _, err = self.call(self.root)
-        self.assertEqual((code, "how to get ['tesseract']" in err), (0, True))
+    def test_tesseract_is_suggested_only_when_a_video_needs_it(self):
+        how = self.replace("manual_install", side_effect=lambda names: f"how to get {names}")
+        self.assertNotIn("tesseract", "".join(self.call(self.root)[1:]))
+        self.run_library.return_value = Run("r", results=[FIXED, replace(FIXED, unread=True)])
+        code, out, _ = self.call(self.root)
+        self.assertEqual((code, "how to get ['tesseract']" in out, "1 video has" in out), (0, True, True))
+        how.assert_called_once()
         self.install.assert_not_called()
 
     def test_ctrl_c_stops_in_order(self):
@@ -153,6 +155,8 @@ class Installing(Base):
         self.install.assert_called_once_with(["brew", "install", "ffmpeg"])
         self.assertEqual((code, self.run_library.call_count), (0, 1))
         self.assertIn("brew install ffmpeg", out)  # shown before asking
+        self.assertEqual(self.commands.call_args.args[0], ["ffmpeg"])
+        self.assertNotIn("tesseract", out)
 
     def test_only_a_clear_yes_installs(self):
         for answers in ([], [""], ["n"]):
@@ -174,14 +178,6 @@ class Installing(Base):
         code, _, err = self.call(self.root, answers=["y"])
         self.assertEqual((code, "do it by hand" in err), (2, True))
         self.install.assert_not_called()
-
-    def test_tesseract_comes_along_only_when_it_is_missing(self):
-        self.call(self.root)
-        self.assertEqual(self.commands.call_args.args[0], ["ffmpeg"])
-        self.tesseract.return_value = None
-        self.call(self.root)
-        self.assertEqual(self.commands.call_args.args[0], ["ffmpeg", "tesseract"])
-
 
 class Review(Base):
     def setUp(self):

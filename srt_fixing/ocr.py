@@ -95,7 +95,6 @@ def read_pgs(path: Path) -> list[Block]:
     """Blocks of a PGS track inside a small .mkv. Texts are empty when OCR is not possible."""
     blocks = read_pgs_times(path)
     if not find_tesseract():
-        log.warning("tesseract is not installed; continuing without the English text")
         return blocks
     try:
         done = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-copyts", "-i", str(path), "-map", "0:0",

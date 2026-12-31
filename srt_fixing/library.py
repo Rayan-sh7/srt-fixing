@@ -19,7 +19,7 @@ from .models import Block, Note, Quality, join, same
 from .ocr import read_pgs
 from .pipeline import Repair, repair_timing
 from .reference import detect_speech
-from .system import UTF8, start_worker, stop_workers, wait_for
+from .system import UTF8, find_tesseract, start_worker, stop_workers, wait_for
 from .tracks import (
     EMBED_TITLE, OUTPUT_SUFFIX, PGS_CODEC, arabic_tracks, extract_tracks, find_external_subs, format_srt, is_arabic, list_tracks,
     parse_srt, pick_audio, pick_reference, read_srt, write_srt,
@@ -57,6 +57,7 @@ class VideoResult:
     missing: list[tuple[float, float]] = field(default_factory=list)
     reference_shift: float = 0.0
     audio_offset: float | None = None
+    unread: bool = False             # the English is made of pictures, and tesseract is not there to read them
     output: str = ""
     proposal: str = ""               # SRT text the user may accept; moved to its own file by run_library
     duration: float = 0.0            # of the video, in seconds
@@ -162,7 +163,9 @@ def _check(video: Path, write: bool, result: VideoResult) -> None:
             return
         reference = []
         if reference_track:
-            read = read_pgs if reference_track.codec == PGS_CODEC else read_srt
+            pictures = reference_track.codec == PGS_CODEC
+            result.unread = pictures and not find_tesseract()
+            read = read_pgs if pictures else read_srt
             reference = sorted(read(files[reference_track.index]), key=lambda b: b.start)
 
     speech, duration = detect_speech(video, pick_audio(video)), video_duration(video)
@@ -176,6 +179,9 @@ def _check(video: Path, write: bool, result: VideoResult) -> None:
     result.duration = duration
     result.before, result.after, result.audio_offset = best.before, best.after, best.audio_offset
     result.reference_shift, result.missing = best.reference_shift, best.missing
+    if result.unread:
+        result.notes.append(Note("the English subtitle is made of pictures; without tesseract only its times were used",
+                                 "الترجمة الإنجليزية صور، وبدون Tesseract انأخذ توقيتها فقط"))
     if best.by_audio:
         result.notes.append(Note("the timing was measured on the audio itself, not on the English subtitle",
                                  "التوقيت انقاس على الصوت مباشرة، بدون الاعتماد على الإنجليزي"))
