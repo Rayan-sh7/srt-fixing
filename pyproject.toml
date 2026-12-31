@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "srt-fixing"
+dynamic = ["version"]
+description = "Fixes the timing of Arabic subtitles and removes credit lines, without touching the originals."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Rayan-sh7" }]
+requires-python = ">=3.11"
+dependencies = ["numpy", "webrtcvad-wheels"]
+keywords = ["subtitles", "srt", "arabic", "sync", "ffmpeg"]
+classifiers = [
+    "Environment :: Console",
+    "Natural Language :: Arabic",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Video",
+]
+
+[project.urls]
+Homepage = "https://github.com/Rayan-sh7/srt-fixing"
+
+[project.scripts]
+srt-fixing = "srt_fixing.cli:main"
+
+[tool.setuptools]
+packages = ["srt_fixing"]
+
+[tool.setuptools.dynamic]
+version = { attr = "srt_fixing.__version__" }

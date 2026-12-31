@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv*/
+.DS_Store
+
+# never commit real videos, subtitles or run records
+*.mkv
+*.mp4
+*.srt
+*.wav
+*.npy
+.srt-fixing/
