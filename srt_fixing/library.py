@@ -19,7 +19,7 @@ from .models import Block, Note, Quality, join, same
 from .ocr import read_pgs
 from .pipeline import Repair, repair_timing
 from .reference import detect_speech
-from .system import UTF8, find_tesseract, start_worker, stop_workers, wait_for
+from .system import UTF8, end_at_once, find_tesseract, start_worker
 from .tracks import (
     EMBED_TITLE, OUTPUT_SUFFIX, PGS_CODEC, arabic_tracks, extract_tracks, find_external_subs, format_srt, is_arabic, list_tracks,
     parse_srt, pick_audio, pick_reference, read_srt, write_srt,
@@ -349,7 +349,7 @@ def run_library(root: Path, state_dir: Path, only: str = "", force: bool = False
 
     total, waiting = len(waiting), waiting[::-1]
     temp = tempfile.TemporaryDirectory(prefix="srt-fixing-", ignore_cleanup_errors=True)
-    pool, running, broken, stopped = pool or _new_pool(temp.name), {}, False, []
+    pool, running, broken = pool or _new_pool(temp.name), {}, False
     tell = on_progress or (lambda progress: None)
     tell(Progress(0, total))
     try:
@@ -382,9 +382,9 @@ def run_library(root: Path, state_dir: Path, only: str = "", force: bool = False
     finally:
         run.stopped = bool(waiting or running)
         if running:
-            stopped = stop_workers()
-        pool.shutdown(wait=not running, cancel_futures=True)
-        wait_for(stopped)
+            end_at_once(pool)
+        else:
+            pool.shutdown()
         temp.cleanup()
     run.results.sort(key=lambda r: r.path)
     run.seconds = round(time.monotonic() - began, 1)

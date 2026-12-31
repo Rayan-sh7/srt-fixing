@@ -16,6 +16,20 @@ kernel.GetCurrentProcess.restype = ctypes.c_void_p
 kernel.GetPriorityClass.argtypes = [ctypes.c_void_p]
 print(kernel.GetPriorityClass(kernel.GetCurrentProcess()))
 """
+HAND_OVER = """
+import sys, time
+from srt_fixing.library import _new_pool
+from srt_fixing.system import end_at_once
+if __name__ == "__main__":
+    for i in range(8):
+        pool = _new_pool(sys.argv[1])
+        pool.submit(time.sleep, 0).result()
+        for _ in range(3):
+            pool.submit(time.sleep, 60)
+        time.sleep(i / 500)
+        end_at_once(pool)
+        print("stopped")
+"""
 OWN = PRIORITY if system.WINDOWS else "import os; print(os.getpriority(os.PRIO_PROCESS, 0))"
 
 
@@ -53,12 +67,17 @@ class Workers(unittest.TestCase):
         limit = time.monotonic() + 60
         while not (marker.exists() and marker.stat().st_size) and time.monotonic() < limit:
             time.sleep(0.05)
-        workers = system.stop_workers()
-        self.pool.shutdown(wait=False, cancel_futures=True)
-        system.wait_for(workers)
+        system.end_at_once(self.pool)
         size = marker.stat().st_size
         time.sleep(0.5)
         self.assertEqual(marker.stat().st_size, size)
+
+
+    def test_stopping_while_jobs_are_handed_over_prints_nothing(self):
+        self.pool.shutdown()
+        done = subprocess.run([sys.executable, "-c", HAND_OVER, str(self.temp)], capture_output=True, timeout=120,
+                              env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+        self.assertEqual((done.returncode, done.stdout.split(), done.stderr), (0, [b"stopped"] * 8, b""))
 
 
 class Programs(unittest.TestCase):

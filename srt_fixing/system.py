@@ -1,6 +1,7 @@
 """What Windows does differently from macOS and Linux. Nothing else in the package asks which system it is on."""
 
 import contextlib
+import io
 import multiprocessing
 import os
 import shlex
@@ -9,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import Executor
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
@@ -98,21 +100,25 @@ def start_worker(temp: str) -> None:
     else:
         with contextlib.suppress(PermissionError):  # it is at the lowest priority already
             os.nice(NICENESS)
-        os.setpgrp()
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit())
+        os.setpgrp()  # it leads a group of its own, with everything it starts
 
 
-def stop_workers() -> list[multiprocessing.Process]:
-    """Ask every worker to end, together with the programs it started. `wait_for` them afterwards."""
+def end_at_once(pool: Executor) -> None:
+    """End every worker, together with the programs it started, whatever they are doing. Nothing is lost:
+    results are saved by the main process, which also removes the temporary files."""
     workers = multiprocessing.active_children()
-    for worker in workers:
-        if WINDOWS:  # ending a process there leaves its children running, so the whole tree is ended
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(worker.pid)], capture_output=True)
-        else:
-            worker.terminate()
-    return workers
-
-
-def wait_for(workers: list[multiprocessing.Process]) -> None:
+    if WINDOWS:
+        # Python prints an error of its own when a job was just being handed over, which would only alarm the user
+        with contextlib.redirect_stderr(io.StringIO()):
+            for worker in workers:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(worker.pid)], capture_output=True)
+            pool.shutdown(wait=True, cancel_futures=True)
+    else:
+        for worker in workers:
+            try:
+                os.killpg(worker.pid, signal.SIGKILL)
+            except ProcessLookupError:  # it has not started its group yet, or is gone
+                worker.kill()
+        pool.shutdown(wait=False, cancel_futures=True)
     for worker in workers:
         worker.join(_STOP_SECONDS)
