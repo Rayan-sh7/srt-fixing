@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>تقرير SRT Fixing</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --plane: #f6f6f4; --surface: #ffffff; --ink: #191919; --soft: #5f5f5f; --line: #e5e5e2; --axis: #c2c2c2;
+  --accent: #257de0; --wash: #e9f2fd; --cut: #f47230; --gap: #00b894;
+  --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --plane: #0f0f0f; --surface: #191919; --ink: #efefef; --soft: #a3a3a3; --line: #303030; --axis: #4d4d4d;
+    --accent: #338ced; --wash: #14273d; --cut: #e76624; --gap: #00a888;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--plane); color: var(--ink); font: 16px/1.7 system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", sans-serif; }
+main { max-width: 60rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+h1 { font-size: clamp(1.8rem, 5vw, 2.75rem); line-height: 1.35; font-weight: 700; text-wrap: balance; }
+.brand { color: var(--soft); font-weight: 600; }
+.facts { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin-top: .5rem; color: var(--soft); }
+.banner { margin-top: 1.25rem; padding: .6rem 1rem; background: var(--wash); border-radius: 8px; }
+
+.tools { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: .5rem; margin: 2rem 0 0; padding: .75rem 0; background: var(--plane); }
+button, input { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 2.75rem; }
+button { display: inline-flex; align-items: center; gap: .5rem; padding: 0 .9rem; cursor: pointer; }
+button:hover { border-color: var(--axis); }
+button[aria-pressed="true"] { border-color: var(--accent); background: var(--wash); }
+input { flex: 1 1 12rem; min-width: 0; padding: 0 .9rem; }
+input::placeholder { color: var(--soft); opacity: 1; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.icon { display: inline-grid; place-items: center; flex: none; width: 1.35rem; height: 1.35rem; border-radius: 50%; font: 700 .85rem/1 system-ui, sans-serif; background: var(--axis); color: #0b0b0b; }
+.icon.fixed { background: var(--good); }
+.icon.review { background: var(--warning); }
+.icon.error { background: var(--critical); color: #fff; }
+
+section { margin-top: 2.25rem; }
+h2 { display: inline-flex; align-items: center; gap: .6rem; font-size: 1.25rem; }
+.count { color: var(--soft); font-weight: 400; }
+.hint { margin-top: .4rem; color: var(--soft); }
+code { font: .875em ui-monospace, Menlo, Consolas, monospace; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: .1rem .4rem; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.videos { list-style: none; margin-top: .75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.video { padding: 1.25rem; }
+.video + .video { border-top: 1px solid var(--line); }
+h3 { font-size: 1.05rem; line-height: 1.5; overflow-wrap: anywhere; }
+.folder { display: block; width: fit-content; max-width: 100%; color: var(--soft); font-size: .85rem; overflow-wrap: anywhere; }
+.reason { margin-top: .25rem; overflow-wrap: anywhere; }
+.short .video { padding: .7rem 1.25rem; }
+.short h3 { font-size: 1rem; font-weight: 500; }
+.short .reason { margin: 0; color: var(--soft); font-size: .9rem; }
+
+.what { color: var(--soft); font-size: .875rem; }
+.change { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1.25rem; margin-top: 1rem; }
+.scale { position: relative; height: 4px; border-radius: 2px; background: var(--line); margin: 0 6px; }
+.scale .span { position: absolute; top: 0; height: 100%; background: var(--accent); }
+.dot { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px -6px 0 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+.dot.old { background: var(--surface); border: 2px solid var(--accent); }
+.figure { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.was { color: var(--soft); }
+
+.lanes { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .3rem 1.25rem; margin-top: 1rem; }
+.lane { position: relative; height: 16px; border-radius: 3px; background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; }
+.mark { position: absolute; top: 0; height: 100%; width: 3px; border-radius: 1.5px; background: var(--accent); }
+.mark::after { content: ""; position: absolute; inset: -4px -5px; }
+.mark[data-line] { cursor: pointer; }
+.mark:hover { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
+.mark.cut { background: var(--cut); }
+.mark.gap { background: var(--gap); }
+.ends { display: flex; justify-content: space-between; color: var(--soft); font-size: .8rem; font-variant-numeric: tabular-nums; }
+
+summary { cursor: pointer; }
+.video details { margin-top: .9rem; }
+.video summary { width: fit-content; color: var(--soft); font-size: .925rem; }
+.video summary:hover { color: var(--ink); }
+dl { margin-top: .75rem; }
+dl > div { display: grid; grid-template-columns: 13rem 1fr; gap: 1rem; padding: .35rem 0; border-top: 1px solid var(--line); }
+dt { color: var(--soft); }
+dd { overflow-wrap: anywhere; }
+table { width: 100%; margin-top: 1.25rem; border-collapse: collapse; }
+th { text-align: start; font-weight: 600; font-size: .875rem; color: var(--soft); }
+th, td { padding: .4rem 0 .4rem 1.25rem; border-top: 1px solid var(--line); vertical-align: top; }
+td:first-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+td:nth-child(2) { white-space: nowrap; color: var(--soft); }
+td:last-child, th:last-child { width: 100%; padding-inline-end: 0; }
+td bdi { white-space: pre-line; }
+tr.found td { background: var(--wash); }
+
+#tip { position: fixed; z-index: 3; max-width: 20rem; padding: .4rem .7rem; border-radius: 6px; background: var(--ink); color: var(--surface); font-size: .875rem; white-space: pre-line; pointer-events: none; }
+#none { margin-top: 2rem; color: var(--soft); }
+[hidden] { display: none !important; }
+
+@media (max-width: 40rem) {
+  main { padding-top: 1.75rem; }
+  .tools { position: static; }
+  .change { grid-template-columns: 1fr auto; gap: .5rem 1rem; }
+  .change .what { grid-column: 1 / -1; }
+  .lanes { grid-template-columns: 1fr; }
+  .lanes > span:empty { display: none; }
+  dl > div { grid-template-columns: 1fr; gap: 0; }
+}
+@media print {
+  .tools { display: none; }
+  body { background: none; }
+  .mark, .dot, .icon, .span, .scale { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p class="brand">تقرير SRT Fixing</p>
+<h1>{{HEADLINE}}</h1>
+<div class="facts">{{FACTS}}</div>
+{{BANNERS}}
+</header>
+<div class="tools" role="group" aria-label="تصفية التقرير">{{FILTERS}}<input type="search" id="find" placeholder="ابحث باسم الفيديو" aria-label="ابحث باسم الفيديو"></div>
+{{SECTIONS}}
+<p id="none" role="status" hidden>ما فيه فيديو بهذا الاسم هنا.</p>
+</main>
+<div id="tip" hidden></div>
+<script>
+const all = q => [...document.querySelectorAll(q)], tip = document.getElementById("tip"), find = document.getElementById("find");
+let shown = "";
+function filter() {
+  const words = find.value.trim().toLowerCase();
+  let left = 0;
+  for (const section of all("section")) {
+    let here = 0;
+    for (const video of section.querySelectorAll(".video")) {
+      video.hidden = !video.dataset.path.includes(words);
+      here += !video.hidden;
+    }
+    section.hidden = !here || (shown && section.dataset.status !== shown);
+    if (!section.hidden) left += here;
+    if ((words || shown) && !section.hidden) section.querySelector(":scope > details")?.setAttribute("open", "");
+  }
+  document.getElementById("none").hidden = left > 0;
+}
+find.addEventListener("input", filter);
+for (const button of all("[data-show]")) button.addEventListener("click", () => {
+  shown = shown === button.dataset.show ? "" : button.dataset.show;
+  for (const b of all("[data-show]")) b.setAttribute("aria-pressed", b.dataset.show === shown);
+  filter();
+});
+document.addEventListener("pointerover", event => {
+  const mark = event.target.closest(".mark");
+  tip.hidden = !mark;
+  if (!mark) return;
+  tip.textContent = mark.dataset.tip;
+  const at = mark.getBoundingClientRect(), box = tip.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(at.left + at.width / 2 - box.width / 2, innerWidth - box.width - 8)) + "px";
+  tip.style.top = (at.top > box.height + 12 ? at.top - box.height - 8 : at.bottom + 8) + "px";
+});
+document.addEventListener("scroll", () => { tip.hidden = true; }, { passive: true });
+document.addEventListener("click", event => {
+  const mark = event.target.closest(".mark[data-line]");
+  if (!mark) return;
+  const video = mark.closest(".video"), row = video.querySelector(`tr[data-line="${mark.dataset.line}"]`);
+  video.querySelector("details").open = true;
+  for (const old of all("tr.found")) old.classList.remove("found");
+  row.classList.add("found");
+  row.scrollIntoView({ block: "center" });
+});
+addEventListener("beforeprint", () => { for (const d of all("details")) d.open = true; });
+</script>
+</body>
+</html>

@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from srt_fixing import pipeline
-from srt_fixing.models import Block
+from srt_fixing.models import Block, Note
 from srt_fixing.pipeline import repair_timing
 from srt_fixing.timing import is_healthy, offset_of
 
@@ -129,7 +129,7 @@ class WithAudio(unittest.TestCase):
 
     def test_refused_result_is_offered_only_when_it_is_a_sound_file(self):
         damaged = retime(self.truth, lambda t: t + 30)
-        with patch.object(pipeline, "problems", return_value=["شك"]):
+        with patch.object(pipeline, "problems", return_value=[Note("doubtful", "شك")]):
             repair = repair_timing(self.reference, damaged, 5000, self.speech)
             self.assertEqual((repair.status, repair.blocks), ("review", damaged))
             self.assertEqual([b.text for b in repair.proposal], [b.text for b in self.truth])

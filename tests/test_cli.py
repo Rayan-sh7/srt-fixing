@@ -9,9 +9,10 @@ from unittest.mock import patch
 from srt_fixing import cli
 from srt_fixing.embed import EmbedRun
 from srt_fixing.library import Case, Line, Run, VideoResult
-from srt_fixing.report import OUTCOMES
+from srt_fixing.models import Note
+from srt_fixing.terminal import OUTCOMES
 
-FIXED = VideoResult("Show/A.mkv", "fixed", "سبب", removed=[Line(61, "ترجمة فلان")])
+FIXED = VideoResult("Show/A.mkv", "fixed", Note("reason", "سبب"), removed=[Line(61, "ترجمة فلان")])
 
 
 class Base(unittest.TestCase):
@@ -19,8 +20,11 @@ class Base(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve() / "media"
+        self.temp = self.root.with_name("temp")
         self.root.mkdir()
         self.state = self.root / ".srt-fixing"
+        self.replace("tempfile.gettempdir", return_value=str(self.temp))
+        self.browser = self.replace("webbrowser.open")
         self.replace("shutil.which", return_value="/bin/tool")
 
     def replace(self, name, **options):
@@ -48,26 +52,37 @@ class Check(Base):
     def options(self):
         return self.run_library.call_args.args[:5]
 
-    def test_folder_is_checked_and_details_are_saved(self):
+    def test_folder_is_checked_and_the_report_is_saved(self):
         code, out, _ = self.call(self.root)
         self.assertEqual((code, self.options()), (0, (self.root, self.state, "", False, True)))
-        self.assertIn("انصلحت: 1", out)
-        self.assertIn(str(self.state / "runs" / "r1.txt"), out)
-        self.assertIn("ترجمة فلان", (self.state / "runs" / "r1.txt").read_text(encoding="utf-8-sig"))
+        self.assertIn("Fixed 1", out)
+        report = self.state / "runs" / "r1.html"
+        self.assertIn(report.as_uri(), out)
+        self.assertIn("ترجمة فلان", report.read_text(encoding="utf-8"))
+        self.browser.assert_not_called()
+
+    def test_opening_the_report(self):
+        self.call(self.root, "--open")
+        self.browser.assert_called_once_with((self.state / "runs" / "r1.html").as_uri())
+
+    def test_nothing_new_needs_no_report(self):
+        self.run_library.return_value = Run("r1", unchanged=3)
+        self.assertNotIn("report", self.call(self.root)[1])
+        self.assertFalse(self.state.exists())
 
     def test_options(self):
         self.call("--all", "--only", "show", self.root, "--state", self.root / "other")
         self.assertEqual(self.options(), (self.root, self.root / "other", "show", True, True))
 
-    def test_dry_run_prints_everything_and_saves_nothing(self):
+    def test_dry_run_leaves_the_library_alone(self):
         code, out, _ = self.call(self.root, "--dry-run")
         self.assertEqual((code, self.options()[4]), (0, False))
-        self.assertIn("ترجمة فلان", out)
-        self.assertIn("ما انكتب", out)
+        self.assertIn("ترجمة فلان", (self.temp / "srt-fixing-r1.html").read_text(encoding="utf-8"))
+        self.assertIn("nothing was written", out)
         self.assertFalse(self.state.exists())
 
     def test_exit_codes(self):
-        self.run_library.return_value = Run("r", results=[VideoResult("a.mkv", "error", "boom")])
+        self.run_library.return_value = Run("r", results=[VideoResult("a.mkv", "error", Note("boom", "boom"))])
         self.assertEqual(self.call(self.root)[0], 1)
         self.run_library.return_value = Run("r", stopped=True)
         self.assertEqual(self.call(self.root)[0], 130)
@@ -76,9 +91,9 @@ class Check(Base):
         self.assertEqual((code, "read-only" in err), (1, True))
 
     def test_waiting_decisions_are_pointed_out(self):
-        self.run_library.return_value = Run("r", results=[VideoResult("a.mkv", "review", "شك")])
-        self.assertIn("srt-fixing review", self.call(self.root)[1])
-        self.assertNotIn("srt-fixing review", self.call(self.root, "--dry-run")[1])
+        self.run_library.return_value = Run("r", results=[VideoResult("a.mkv", "review", Note("doubtful", "شك"))])
+        self.assertIn("srt-fixing review FOLDER", self.call(self.root)[1])
+        self.assertIn("check the whole folder", self.call(self.root, "--dry-run")[1])
 
     def test_one_video_needs_no_state(self):
         video = self.root / "A.mkv"
@@ -86,9 +101,10 @@ class Check(Base):
         check = self.replace("check_video", return_value=FIXED)
         code, out, _ = self.call(video)
         self.assertEqual((code, check.call_args.args), (0, (video, self.root, True)))
-        self.assertIn("ترجمة فلان", out)
-        check.return_value = VideoResult("A.mkv", "review", "شك", proposal="1\n")
-        self.assertIn("المجلد", self.call(video)[1])
+        self.assertIn("Fixed 1", out)
+        self.assertEqual(len(list(self.temp.iterdir())), 1)
+        check.return_value = VideoResult("A.mkv", "review", Note("doubtful", "شك"), proposal="1\n")
+        self.assertIn("check the whole folder", self.call(video)[1])
         self.run_library.assert_not_called()
         self.assertFalse(self.state.exists())
 
@@ -97,7 +113,7 @@ class Check(Base):
         other.write_text("x")
         for words in ((self.root / "gone",), (other,), ("review", other), ("embed", other), ("check",)):
             self.assertEqual(self.call(*words)[0], 2, words)
-        self.assertIn("يحتاج مجلد", self.call("embed", other)[2])
+        self.assertIn("needs a folder", self.call("embed", other)[2])
         self.assertEqual(self.call()[0], 2)
         self.run_library.assert_not_called()
 
@@ -123,7 +139,7 @@ class Check(Base):
 class Review(Base):
     def setUp(self):
         super().setUp()
-        self.cases = [Case("k1", "A.mkv", "شك", True), Case("k2", "B.mkv", "ضعيف", False), Case("k3", "C.mkv", "ثالث", True)]
+        self.cases = [Case("k1", "A.mkv", Note("doubtful", "شك"), True), Case("k2", "B.mkv", Note("doubtful", "شك"), False), Case("k3", "C.mkv", Note("doubtful", "شك"), True)]
         self.replace("open_cases", side_effect=lambda *_: list(self.cases))
         self.decide = self.replace("decide", return_value="accepted")
 
@@ -147,7 +163,7 @@ class Review(Base):
 
     def test_nothing_waits(self):
         self.cases = []
-        self.assertIn("ما فيه", self.call("review", self.root)[1])
+        self.assertIn("Nothing is waiting", self.call("review", self.root)[1])
 
 
 class Embed(Base):
@@ -158,16 +174,16 @@ class Embed(Base):
         self.embed = self.replace("embed_library", return_value=EmbedRun(done=["A.mkv"]))
 
     def test_only_a_clear_yes_starts_it(self):
-        for answers in ([], [""], ["n"], ["لا"]):
+        for answers in ([], [""], ["n"], ["ok"]):
             self.assertEqual(self.call("embed", self.root, answers=answers)[0], 0)
         self.embed.assert_not_called()
         code, out, _ = self.call("embed", self.root, "--only", "a", answers=["y"])
         self.assertEqual((code, self.embed.call_args.args[:3]), (0, (self.root, self.state, ["A.mkv"])))
         self.assertEqual(self.embeddable.call_args.args[2], "a")
-        self.assertIn("اندمجت", out)
+        self.assertIn("Embedded into 1", out)
 
     def test_yes_skips_the_question(self):
-        self.embed.return_value = EmbedRun(failed=[("A.mkv", "سبب")])
+        self.embed.return_value = EmbedRun(failed=[("A.mkv", "reason")])
         self.assertEqual(self.call("embed", self.root, "--yes")[0], 1)
         self.embed.return_value = EmbedRun(stopped=True)
         self.assertEqual(self.call("embed", self.root, "--yes")[0], 130)

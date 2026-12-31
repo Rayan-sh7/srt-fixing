@@ -6,7 +6,7 @@ import numpy as np
 
 from .cleanup import is_credit, without_counterpart
 from .matching import Match, final_times, match_blocks, missing_parts
-from .models import Block, Fit, Quality
+from .models import Block, Fit, Note, Quality
 from .reference import check_audio
 from .timing import align, chance_level, is_healthy, verdict
 from .tracks import is_sound_only
@@ -24,7 +24,7 @@ DIRECT_OFFSET = 0.3
 class Repair:
     status: str                   # "healthy", "fixed" or "review"
     blocks: list[Block]           # the corrected blocks; the untouched original unless "fixed"
-    reasons: list[str] = field(default_factory=list)
+    reasons: list[Note] = field(default_factory=list)
     fit: Fit = Fit(1.0, 0.0, 0.0)
     match: float = 0.0            # share of blocks that start with a reference block after correction
     chance: float = 0.0           # the same share for a track with no real relation
@@ -100,7 +100,7 @@ def _against_reference(reference: list[Block], arabic: list[Block], duration: fl
     if speech is not None:
         audio = check_audio(speech, reference)
         if not audio.clear or not audio.steady:
-            repair.reasons = ["الترجمة الإنجليزية ما تطابق الصوت"]
+            repair.reasons = [Note("the English subtitle does not match the audio", "الترجمة الإنجليزية ما تطابق الصوت")]
             return repair
         if abs(audio.offset) > REFERENCE_LIMIT:
             repair.reference_shift = audio.offset
@@ -111,9 +111,9 @@ def _against_reference(reference: list[Block], arabic: list[Block], duration: fl
     repair.chance = chance_level(reference, arabic)
     same = verdict(repair.match - repair.chance)
     if same == "wrong":
-        repair.reasons = ["الترجمة لا تطابق هذه الحلقة"]
+        repair.reasons = [Note("the subtitle belongs to another video", "الترجمة لا تطابق هذه الحلقة")]
         return repair
-    doubts = ["التطابق ضعيف ويحتاج تأكيد"] if same == "unsure" else []
+    doubts = [Note("a weak match that needs confirming", "التطابق ضعيف ويحتاج تأكيد")] if same == "unsure" else []
     if not doubts and abs(repair.fit.speed - 1) <= HEALTHY_SPEED and is_healthy(reference, arabic):
         return _keep_timing(repair, reference, arabic)
 
@@ -129,7 +129,7 @@ def _against_reference(reference: list[Block], arabic: list[Block], duration: fl
         after = check_audio(speech, result)
         repair.audio_offset = after.offset
         if not after.clear or abs(after.offset) > REFERENCE_LIMIT:
-            repair.reasons.append("الصوت ما يؤيد النتيجة")
+            repair.reasons.append(Note("the audio does not support the result", "الصوت ما يؤيد النتيجة"))
     if repair.reasons:
         if not faults(arabic, result, removed, duration):
             repair.proposal = result

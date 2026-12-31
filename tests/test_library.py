@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from srt_fixing import library, pipeline
 from srt_fixing.library import Progress, VideoResult, check_video, decide, open_cases, run_library
-from srt_fixing.models import Block, Track
+from srt_fixing.models import Block, Note, Track
 from srt_fixing.tracks import EMBED_TITLE, read_srt, write_srt
 
 from .synthetic import episode, retime
@@ -138,7 +138,7 @@ class CheckVideo(Base):
         with patch.object(library, "list_tracks", side_effect=RuntimeError("boom")):
             result = check_video(self.video(), self.root)
         self.assertEqual(result.status, "error")
-        self.assertIn("boom", result.reason)
+        self.assertIn("boom", result.reason.en)
 
 
 class RunLibrary(Base):
@@ -235,7 +235,7 @@ class Decisions(Base):
         super().setUp()
         self.file = self.video()
         self.output = self.file.with_name("A.fixed.ar.srt")
-        with patch.object(pipeline, "problems", return_value=["شك"]):
+        with patch.object(pipeline, "problems", return_value=[Note("doubtful", "شك")]):
             self.run_all()
         self.case, = open_cases(self.root, self.state)
 
@@ -244,7 +244,7 @@ class Decisions(Base):
 
     def test_accepting_writes_the_file_and_ends_the_case(self):
         self.assertFalse(self.output.exists())
-        self.assertEqual((self.case.path, self.case.reason, self.case.acceptable), ("Show/A.mkv", "شك", True))
+        self.assertEqual((self.case.path, self.case.reason.ar, self.case.acceptable), ("Show/A.mkv", "شك", True))
         self.assertGreater(self.case.before.median, self.case.after.median)
         self.assertEqual(self.decide(True), "accepted")
         self.assertEqual([b.text for b in read_srt(self.output)], [b.text for b in self.truth])

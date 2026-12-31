@@ -42,26 +42,28 @@ srt-fixing review ~/Movies           # decide the doubtful cases
 srt-fixing embed ~/Movies            # put the corrected subtitles inside the videos
 ```
 
-Messages and reports are in Arabic. A report looks like this:
+The terminal shows a short summary:
 
 ```
-📋 تقرير SRT Fixing
-13 فيديو في 2 دقيقة
+$ srt-fixing ~/Movies
+13 videos in 2 min
+  Fixed 9 | Healthy 3 | Needs your decision 1 | Skipped 0 | Errors 0
 
-✅ انصلحت: 9
-👌 سليمة: 3
-⚠️ تحتاج قرارك: 1
-⏭ متروكة: 0
-❌ خطأ: 0
+Fixed
+  Show S01E03
+      wrong speed (x0.9590), 12.9s early
+      41.0s -> <0.1s off, 96% within 0.5s
+      2 credit lines removed
+  ...
 
-Show S01E03 ✅
-• المشكلة: السرعة غلط (تصحيحها 0.9590) ومتقدمة 12.9 ث
-• الفرق عن المرجع: 41.0 ث ← 0.1 ث
-• ضمن نصف ثانية: 3% ← 96%
+Full report (Arabic): file:///home/me/Movies/.srt-fixing/runs/20261231-155519.html
 ```
 
-It lists fixed, healthy, undecided, skipped and failed videos, with measurements before and after. The full
-details, including every removed line, are saved in `.srt-fixing/runs/` inside the folder.
+The full report is an Arabic web page. It shows each video before and after, and where in the video lines were
+removed, doubtful or missing. It is one file that needs no internet connection. Add `--open` to open it
+right away.
+
+![The report, with made-up names](docs/report.jpg)
 
 Press Ctrl+C to stop. Finished videos are remembered, and the next run continues with the rest.
 
@@ -78,6 +80,7 @@ Press Ctrl+C to stop. Finished videos are remembered, and the next run continues
 ## Safety
 
 - Checking only adds `.fixed.ar.srt` files and the `.srt-fixing` folder. Originals stay as they are.
+  A dry run, or checking a single video, puts its report in the system's temporary folder.
 - `embed` is the only command that replaces a video, and it asks first. It builds a copy, compares every old
   track with the original by checksum, and replaces the video only if everything matches. The loose
   `.fixed.ar.srt` is then removed, because it is inside. Each video needs free space for a full copy plus 2 GB.
@@ -88,7 +91,7 @@ Press Ctrl+C to stop. Finished videos are remembered, and the next run continues
 - Subtitles stored as pictures cannot be corrected when they are the Arabic ones.
 - Credit removal knows common Arabic and English wordings, so an unusual one may stay.
 - `embed` supports `.mkv`, `.mp4` and `.m4v`.
-- Some terminals show Arabic letters in the wrong order. The saved report opens correctly in a text editor.
+- The report is in Arabic only, and the terminal in English only.
 
 ## Development
 

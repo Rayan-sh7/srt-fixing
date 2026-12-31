@@ -2,7 +2,7 @@
 
 import re
 
-from .models import Block
+from .models import Block, Note
 from .timing import is_healthy, offset_of, windows
 
 MIN_DURATION = 0.7
@@ -85,38 +85,39 @@ def count_beyond(blocks: list[Block], duration: float) -> int:
     return sum(b.start >= duration for b in blocks)
 
 
-def faults(original: list[Block], result: list[Block], removed: list[Block], duration: float) -> list[str]:
+def faults(original: list[Block], result: list[Block], removed: list[Block], duration: float) -> list[Note]:
     """What makes `result` a broken file, whatever its timing. Nobody may accept these."""
     if not result:
-        return ["النتيجة فارغة"]
+        return [Note("the result is empty", "النتيجة فارغة")]
     found = []
 
     kept = _kept(original, removed)
     if [b.text for b in kept] != [b.text for b in result]:
-        found.append("النص العربي تغير أو فيه بلوك ناقص غير مسجل")
+        found.append(Note("the Arabic text changed or a line is missing", "النص العربي تغير أو فيه بلوك ناقص غير مسجل"))
 
     if (any(b.start < 0 or b.start < duration and b.end > duration + EPSILON for b in result)
             or count_beyond(result, duration) > BEYOND_LIMIT * len(result)):
-        found.append("توقيت خارج مدة الفيديو")
+        found.append(Note("times outside the video", "توقيت خارج مدة الفيديو"))
     if any(b.end <= b.start for b in result):
-        found.append("بلوك مدته صفر أو سالبة")
+        found.append(Note("a line that is never shown", "بلوك مدته صفر أو سالبة"))
     speech = [result[i] for i in _speech(result)]
     if (any(b.start < a.start - EPSILON for a, b in zip(result, result[1:]))
             or any(b.start < a.end - EPSILON for a, b in zip(speech, speech[1:]))):
-        found.append("بلوكات متداخلة أو غير مرتبة")
+        found.append(Note("overlapping or unordered lines", "بلوكات متداخلة أو غير مرتبة"))
     return found
 
 
 def problems(original: list[Block], result: list[Block], removed: list[Block],
-             duration: float, reference: list[Block]) -> list[str]:
+             duration: float, reference: list[Block]) -> list[Note]:
     """Reasons to refuse `result`; an empty list means it is accepted."""
     found = faults(original, result, removed, duration)
     if not is_healthy(reference, result):
-        found.append("التوقيت ما يطابق المرجع")
+        found.append(Note("the timing does not match the reference", "التوقيت ما يطابق المرجع"))
     kept = _kept(original, removed)
     if len(kept) == len(result):
         for part in windows(result):
             if _worse(reference, kept[part], result[part]):
-                found.append(f"مقطع صار أسوأ عند الثانية {result[part][0].start:.0f}")
+                second = f"{result[part][0].start:.0f}"
+                found.append(Note(f"a section became worse at second {second}", f"مقطع صار أسوأ عند الثانية {second}"))
                 break
     return found

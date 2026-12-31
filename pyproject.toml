@@ -30,6 +30,7 @@ srt-fixing = "srt_fixing.cli:main"
 
 [tool.setuptools]
 packages = ["srt_fixing"]
+package-data = { srt_fixing = ["report.html"] }
 
 [tool.setuptools.dynamic]
 version = { attr = "srt_fixing.__version__" }

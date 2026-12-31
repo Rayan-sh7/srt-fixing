@@ -122,55 +122,55 @@ def _check_copy(video: Path, copy: Path, before: dict, kept: list[dict], fingerp
     ours = [s for s in after["streams"] if s["codec_type"] == "subtitle" and _title(s) == EMBED_TITLE]
     others = [s for s in after["streams"] if s not in ours and s.get("codec_name") != CHAPTER_CODEC]
     if len(ours) != 1 or not ours[0]["disposition"].get("default"):
-        raise CannotEmbed("المسار الجديد ما انضاف صح")
+        raise CannotEmbed("the new track was not added properly")
     # pictures may be moved to the end, so tracks are paired by their fingerprints
     found = _fingerprints(_run(["-i", str(copy), *_maps([s["index"] for s in others]), "-c", "copy",
                                 "-f", "streamhash", "-hash", "md5", "-"], stop))
     if sorted(found) != sorted(fingerprints):
-        raise CannotEmbed("محتوى أحد المسارات تغير في النسخة")
+        raise CannotEmbed("the content of a track changed in the copy")
     def described(streams, prints):
         return sorted((mark, json.dumps(_facts(s), sort_keys=True)) for s, mark in zip(streams, prints, strict=True))
     if described(kept, fingerprints) != described(others, found):
-        raise CannotEmbed("وصف أحد المسارات تغير في النسخة")
+        raise CannotEmbed("the description of a track changed in the copy")
     starts = [sorted((mark, float(s.get("start_time", 0))) for s, mark in zip(streams, prints, strict=True)
                      if s["codec_type"] in ("audio", "video") and not s["disposition"].get("attached_pic"))
               for streams, prints in ((kept, fingerprints), (others, found))]
     if any(abs(a[1] - b[1]) > START_LIMIT for a, b in zip(*starts, strict=True)):
-        raise CannotEmbed("تزامن الصوت والصورة تغير في النسخة")
+        raise CannotEmbed("sound and picture moved apart in the copy")
     if abs(float(after["format"]["duration"]) - float(before["format"]["duration"])) > LENGTH_LIMIT:
-        raise CannotEmbed("مدة النسخة تختلف عن الأصل")
+        raise CannotEmbed("the copy has another length")
     if len(after["chapters"]) != len(before["chapters"]):
-        raise CannotEmbed("فصول الفيديو تغيرت في النسخة")
+        raise CannotEmbed("the chapters changed in the copy")
 
     if _pictures(video, stop) != _pictures(copy, stop):
-        raise CannotEmbed("صورة النسخة تختلف عن الأصل")
+        raise CannotEmbed("the picture changed in the copy")
 
     track = next(t for t in list_tracks(copy) if t.index == ours[0]["index"])
     written = read_srt(extract_tracks(copy, [track], folder)[track.index])
     if [plain(b.text) for b in written] != [plain(b.text) for b in blocks]:
-        raise CannotEmbed("نص الترجمة تغير في النسخة")
+        raise CannotEmbed("the subtitle text changed in the copy")
     if any(max(abs(a.start - b.start), abs(a.end - b.end)) > TIME_LIMIT for a, b in zip(written, blocks)):
-        raise CannotEmbed("توقيت الترجمة تغير في النسخة")
+        raise CannotEmbed("the subtitle timing changed in the copy")
 
 
 def embed_video(video: Path, subtitle: Path, stop: threading.Event | None = None) -> None:
     """Replace `video` with a copy that also holds `subtitle` as its default subtitle, then remove `subtitle`."""
     stop, codec = stop or threading.Event(), SUBTITLE_CODECS.get(video.suffix.lower())
     if codec is None:
-        raise CannotEmbed(f"ملفات {video.suffix} ما تدعم الدمج")
+        raise CannotEmbed(f"{video.suffix} files cannot hold it")
     size, signature = video.stat().st_size, signature_of(video)
     if shutil.disk_usage(video.parent).free < size + SPARE_BYTES:
-        raise CannotEmbed("المساحة الفارغة ما تكفي")
+        raise CannotEmbed("not enough free space")
 
     before = _probe(video)
     if any(s["codec_type"] == "data" and s.get("codec_name") != CHAPTER_CODEC for s in before["streams"]):
-        raise CannotEmbed("فيه مسار بيانات ما ينقدر ينتقل للنسخة")
+        raise CannotEmbed("it has a data track that cannot be copied")
     # an earlier track of ours is left out: the new one takes its place
     kept = [s for s in before["streams"] if s.get("codec_name") != CHAPTER_CODEC
             and not (s["codec_type"] == "subtitle" and _title(s) == EMBED_TITLE)]
     blocks = _shown(read_srt(subtitle), float(before["format"]["duration"]))
     if not blocks:
-        raise CannotEmbed("ملف الترجمة فاضي")
+        raise CannotEmbed("the subtitle file is empty")
 
     copy = video.with_name(f".{video.stem}{WORKING}{video.suffix}")
     old_subtitles = sum(s["codec_type"] == "subtitle" for s in kept)
@@ -189,7 +189,7 @@ def embed_video(video: Path, subtitle: Path, stop: threading.Event | None = None
                            *maps, "-c", "copy", "-f", "streamhash", "-hash", "md5", "-"], stop)
             _check_copy(video, copy, before, kept, _fingerprints(report), blocks, Path(folder), stop)
         if signature_of(video) != signature:
-            raise CannotEmbed("الفيديو تغير أثناء الدمج")
+            raise CannotEmbed("the video changed while embedding")
         shutil.copymode(video, copy)
         with copy.open("rb") as handle:
             os.fsync(handle.fileno())

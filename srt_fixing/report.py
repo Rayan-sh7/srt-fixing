@@ -1,149 +1,190 @@
-"""The report. Every number comes straight from the measurements."""
+"""The Arabic report: one HTML file that needs nothing else. Every number comes straight from the measurements."""
 
-from pathlib import PurePosixPath
+import re
+import shlex
+from datetime import datetime
+from html import escape
+from importlib.resources import files
+from pathlib import Path, PurePosixPath
 
-from .embed import EmbedRun
-from .library import Case, Reminder, Run, VideoResult
+from .library import Line, Reminder, Run, VideoResult
+from .models import Quality
 
-SHOWN = 40              # videos in the summary; the details have all of them
-SHOWN_IN_FULL = 5
-NAME_LENGTH = 70
-REASON_LENGTH = 90
-
-TITLES = {"fixed": "✅ انصلحت", "healthy": "👌 سليمة", "review": "⚠️ تحتاج قرارك",
-          "skipped": "⏭ متروكة", "error": "❌ خطأ"}
+GROUPS = {"review": ("تحتاج قرارك", "!"), "error": ("خطأ", "×"), "fixed": ("انصلحت", "✓"),
+          "skipped": ("متروكة", "–"), "healthy": ("سليمة", "✓")}
+REMOVED, DOUBTFUL = "محذوف", "مشكوك فيه"
+FOLDED = 12        # healthy and skipped videos are folded away when there are more than this
+NARROWEST = 0.4    # percent of the timeline, so a short gap can still be seen
 
 
+# ── Pieces ────────────────────────────────────────────────────────────────────
 def clock(seconds: float) -> str:
     whole = int(seconds)
     return f"{whole // 3600}:{whole // 60 % 60:02d}:{whole % 60:02d}"
 
 
-def _name(result: VideoResult | Reminder | Case) -> str:
-    return PurePosixPath(result.path).stem
+def _ltr(text: str) -> str:
+    """Times and numbers keep their own direction inside Arabic."""
+    return f'<bdi dir="ltr">{escape(text)}</bdi>'
 
 
-def _one_line(text: str) -> str:
-    return " / ".join(part.strip() for part in text.splitlines() if part.strip())
+def count(number: int, one: str, two: str, few: str, many: str) -> str:
+    """Arabic counts its nouns in four ways."""
+    if number in (1, 2):
+        return one if number == 1 else two
+    return f"{number} {few if 3 <= number % 100 <= 10 else many}"
+
+
+def _videos(number: int) -> str:
+    return count(number, "فيديو واحد", "فيديوهين", "فيديوهات", "فيديو")
+
+
+def _spent(seconds: float) -> str:
+    if seconds >= 90:
+        return count(round(seconds / 60), "دقيقة", "دقيقتين", "دقايق", "دقيقة")
+    return count(round(seconds), "ثانية", "ثانيتين", "ثواني", "ثانية")
+
+
+def _off(seconds: float) -> str:
+    return "أقل من 0.1 ث" if seconds < 0.05 else f"{seconds:.1f} ث"
+
+
+def _whole(text: str) -> str:
+    """The unit never drops to the next line without its number."""
+    return re.sub(r"(\d) ث\b", "\\1\u00a0ث", text)
+
+
+def _name(path: str) -> str:
+    whole = PurePosixPath(path)
+    folder = f'<span class="folder" dir="ltr">{escape(str(whole.parent))}</span>' if whole.parent.name else ""
+    return f'<h3><bdi>{escape(whole.stem)}</bdi></h3>{folder}'
 
 
 def _confidence(result: VideoResult) -> str:
     share = len(result.uncertain) / result.blocks if result.blocks else 1
-    level = "عالية" if share < 0.05 else "متوسطة" if share < 0.15 else "منخفضة"
-    return f"{level} ({len(result.uncertain)} بلوك مشكوك فيه)"
+    return "عالية" if share < 0.05 else "متوسطة" if share < 0.15 else "منخفضة"
 
 
-def _missing(result: VideoResult) -> str:
-    parts = [f"{clock(begin)} إلى {clock(end)}" for begin, end in result.missing]
-    return "⚠️ بدون ترجمة عربية: " + "، ".join(parts[:3]) + (f" و{len(parts) - 3} غيرها" if len(parts) > 3 else "")
+def _change(before: Quality, after: Quality) -> str:
+    """Two dots on one scale: how much of the subtitle was on time, then and now."""
+    old, new = round(before.within * 100), round(after.within * 100)
+    low, high = min(old, new), max(old, new)
+    return (f'<div class="change"><span class="what">أسطر في وقتها (بفارق نصف ثانية)</span>'
+            f'<div class="scale" role="img" aria-label="من {old}% إلى {new}%">'
+            f'<i class="span" style="right:{low}%;width:{high - low}%"></i>'
+            f'<i class="dot old" style="right:{old}%"></i><i class="dot new" style="right:{new}%"></i></div>'
+            f'<span class="figure"><span class="was">{old}%</span> ← <b>{new}%</b></span></div>')
 
 
-def _facts(result: VideoResult) -> list[str]:
-    facts = [f"المشكلة: {result.reason}"]
+def _lanes(result: VideoResult) -> str:
+    """Where in the video things happened. Time runs from left to right, as in a player."""
+    length = result.duration
+    if length <= 0:
+        return ""
+
+    def mark(kind: str, begin: float, tip: str, end: float | None = None, line: int | None = None) -> str:
+        left = min(max(begin / length, 0), 1) * 100
+        width = "" if end is None else f"width:{max((min(end, length) - begin) / length * 100, NARROWEST):.2f}%;"
+        go = "" if line is None else f' data-line="{line}"'
+        return f'<i class="mark {kind}" style="{width}left:{left:.2f}%" data-tip="{escape(tip)}"{go}></i>'
+
+    def lines(kind: str, wanted: str) -> str:
+        return "".join(mark(kind, line.time, f"{clock(line.time)}\n{line.text}", line=i)
+                       for i, (what, line) in enumerate(_told(result)) if what == wanted)
+
+    rows = [("بدون ترجمة", "".join(mark("gap", a, f"{clock(a)} – {clock(b)}", b) for a, b in result.missing)),
+            (REMOVED, lines("cut", REMOVED)), (DOUBTFUL, lines("doubt", DOUBTFUL))]
+    rows = [f'<span class="what">{label}</span><div class="lane" dir="ltr">{marks}</div>' for label, marks in rows if marks]
+    if not rows:
+        return ""
+    return (f'<div class="lanes">{"".join(rows)}<span></span>'
+            f'<div class="ends" dir="ltr"><span>0:00:00</span><span>{clock(length)}</span></div></div>')
+
+
+def _told(result: VideoResult) -> list[tuple[str, Line]]:
+    found = [(REMOVED, line) for line in result.removed] + [(DOUBTFUL, line) for line in result.uncertain]
+    return sorted(found, key=lambda item: item[1].time)
+
+
+def _details(result: VideoResult) -> str:
+    facts = []
     if result.moved and result.before and result.after:
-        facts += [f"الفرق عن المرجع: {result.before.median:.1f} ث ← {result.after.median:.1f} ث",
-                  f"ضمن نصف ثانية: {result.before.within:.0%} ← {result.after.within:.0%}",
-                  f"بلوكات تغير توقيتها: {result.moved} من {result.blocks}"]
+        facts += [("متوسط الفرق عن المرجع", f"من {_off(result.before.median)} إلى {_off(result.after.median)}"),
+                  ("أسطر تغير وقتها", f"{result.moved} من {result.blocks}"),
+                  ("الثقة", f"{_confidence(result)}، والمشكوك فيه {len(result.uncertain)} من {result.blocks}")]
     if result.removed:
-        facts.append(f"أسطر محذوفة: {len(result.removed)}")
+        facts.append(("أسطر حقوق انحذفت", str(len(result.removed))))
     if result.overlaps:
-        facts.append(f"أسطر متداخلة انفصلت: {result.overlaps}")
+        facts.append(("أسطر متداخلة انفصلت", str(result.overlaps)))
+    rows = [(name, escape(value)) for name, value in facts]
     if result.missing:
-        facts.append(_missing(result))
-    if result.moved:
-        facts.append(f"الثقة: {_confidence(result)}")
-    return facts
+        rows.append(("أجزاء بدون ترجمة عربية", "، ".join(_ltr(f"{clock(a)} – {clock(b)}") for a, b in result.missing)))
+    if result.status == "fixed" and result.audio_offset is not None:
+        rows.append(("بُعد النتيجة عن كلام الصوت", f"{_ltr(f'{abs(result.audio_offset):.2f}')} ث"))
+    if result.reference_shift:
+        rows.append(("الإنجليزي كان منحرف عن الصوت", f"تصحح بمقدار {_ltr(f'{result.reference_shift:+.1f}')} ث"))
+    if result.output:
+        rows.append(("الملف الجديد", _ltr(PurePosixPath(result.output).name)))
+    rows += [("ملاحظة", escape(note.ar)) for note in result.notes]
+    lines = "".join(f'<tr data-line="{i}"><td>{_ltr(clock(line.time))}</td><td>{kind}</td><td><bdi>{escape(line.text)}</bdi></td></tr>'
+                    for i, (kind, line) in enumerate(_told(result)))
+    table = f'<table><thead><tr><th>الوقت<th>النوع<th>النص</tr></thead><tbody>{lines}</tbody></table>' if lines else ""
+    if not rows and not table:
+        return ""
+    listed = "".join(f"<div><dt>{name}</dt><dd>{value}</dd></div>" for name, value in rows)
+    return f"<details><summary>التفاصيل</summary><dl>{listed}</dl>{table}</details>"
 
 
-def summary(run: Run) -> str:
-    """What the terminal shows after a run."""
-    groups = {status: [r for r in run.results if r.status == status] for status in TITLES}
-    lines = ["📋 تقرير SRT Fixing"]
-    if not run.results:
-        lines.append("✅ ما فيه جديد يحتاج فحص." if not run.stopped else "⏹ توقف قبل ما يبدأ.")
+def _video(result: VideoResult | Reminder) -> str:
+    reason = f'<p class="reason">{_whole(escape(result.reason.ar))}</p>' if result.reason else ""
+    body = ""
+    if isinstance(result, VideoResult):
+        if result.before and result.after and (result.moved or result.status == "review"):
+            body += _change(result.before, result.after)
+        body += _lanes(result) + _details(result)
     else:
-        spent = f"{run.seconds / 60:.0f} دقيقة" if run.seconds >= 90 else f"{run.seconds:.0f} ثانية"
-        lines += [f"{len(run.results)} فيديو في {spent}", ""]
-        lines += [f"{title}: {len(groups[status])}" for status, title in TITLES.items()]
+        reason += '<p class="reason">تنتظرك من فحص سابق.</p>'
+    return f'<li class="video" data-path="{escape(result.path.casefold())}">{_name(result.path)}{reason}{body}</li>'
+
+
+# ── The page ──────────────────────────────────────────────────────────────────
+def _headline(run: Run, groups: dict[str, list]) -> str:
+    if groups["fixed"]:
+        return f"انصلحت ترجمة {_videos(len(groups['fixed']))}"
+    if groups["review"] or groups["error"]:
+        return "فيه فيديوهات تحتاج انتباهك"
+    return "ما فيه شيء احتاج إصلاح"
+
+
+def _section(status: str, found: list, hint: str) -> str:
+    title, icon = GROUPS[status]
+    videos = f'<ul class="videos">{"".join(map(_video, found))}</ul>'
+    heading = f'<h2><span class="icon {status}" aria-hidden="true">{icon}</span>{title} <span class="count">{len(found)}</span></h2>'
+    if status in ("healthy", "skipped"):
+        opened = "" if len(found) > FOLDED else " open"
+        return f'<section data-status="{status}" class="short"><details{opened}><summary>{heading}</summary>{videos}</details></section>'
+    return f'<section data-status="{status}">{heading}{hint if status == "review" else ""}{videos}</section>'
+
+
+def page(run: Run, folder: Path | None, dry: bool = False) -> str:
+    """`folder` is what `srt-fixing review` should be pointed at; None after checking a single video."""
+    groups = {status: [r for r in run.results if r.status == status] for status in GROUPS}
+    groups["review"] += run.reminders
+    facts = [f"{_videos(len(run.results))} في {_spent(run.seconds)}", datetime.now().strftime("%Y/%m/%d %H:%M")]
     if run.unchanged:
-        lines.append(f"💤 ما تغيرت من آخر فحص: {run.unchanged}")
-    gaps = sum(bool(r.missing) for r in run.results)
-    if gaps:
-        lines.append(f"🕳 فيها أجزاء بدون ترجمة عربية: {gaps} (المواضع في التفاصيل)")
-    if run.stopped and run.results:
-        lines.append("⏹ توقف قبل ما يكمل. شغّل الأمر مرة ثانية ويكمل الباقي.")
-
-    entries = []
-    for r in groups["fixed"][:SHOWN_IN_FULL]:
-        entries.append("\n".join([f"\n{_name(r)[:NAME_LENGTH]} ✅", *(f"• {f}" for f in _facts(r))]))
-    for status in ("review", "error"):
-        for i, r in enumerate(groups[status]):
-            head = f"\n{TITLES[status]}\n" if i == 0 else ""
-            entries.append(f"{head}• {_name(r)[:NAME_LENGTH]}: {r.reason[:REASON_LENGTH]}")
-
-    for i, r in enumerate(run.reminders):
-        head = "\n⏳ لسه تحتاج قرارك من قبل\n" if i == 0 else ""
-        entries.append(f"{head}• {_name(r)[:NAME_LENGTH]}: {r.reason[:REASON_LENGTH]}")
-
-    hidden = max(len(groups["fixed"]) - SHOWN_IN_FULL, 0) + max(len(entries) - SHOWN, 0)
-    return "\n".join(lines + entries[:SHOWN]) + (f"\n\n… الباقي في التفاصيل ({hidden})" if hidden else "")
-
-
-def details(run: Run) -> str:
-    """Plain text file with everything."""
-    out = [f"تقرير SRT Fixing - {run.id}", f"فيديوهات: {len(run.results)} | بدون تغيير من آخر فحص: {run.unchanged}"]
-    for status, title in TITLES.items():
-        chosen = [r for r in run.results if r.status == status]
-        if not chosen:
-            continue
-        out += ["", "=" * 60, f"{title}: {len(chosen)}", "=" * 60]
-        for r in chosen:
-            if status in ("healthy", "skipped"):
-                out.append(f"- {r.path}" + (f": {r.reason}" if r.reason else ""))
-                out += [f"  {_missing(r)}"] * bool(r.missing)
-            else:
-                out += ["", r.path] + [f"  {fact}" for fact in (_facts(r) if status == "fixed" else [f"السبب: {r.reason}"])]
-            if r.reference_shift:
-                out.append(f"  الإنجليزي كان منحرف عن الصوت، وتصحح بمقدار {r.reference_shift:+.1f} ث")
-            if status == "fixed" and r.audio_offset is not None:
-                out.append(f"  فحص الصوت بعد التصحيح: {r.audio_offset:+.2f} ث (القريب من صفر ممتاز)")
-            out += [f"  ملاحظة: {note}" for note in r.notes]
-            if r.output:
-                out.append(f"  الملف الجديد: {r.output}")
-            for heading, found in (("أسطر محذوفة", r.removed), ("بلوكات بدون مقابل إنجليزي مؤكد", r.uncertain)):
-                if found:
-                    out.append(f"  {heading}:")
-                    out += [f"    [{clock(line.time)}] {_one_line(line.text)}" for line in found]
-    if run.reminders:
-        out += ["", "=" * 60, f"⏳ لسه تحتاج قرارك من قبل: {len(run.reminders)}", "=" * 60]
-        out += [f"- {r.path}: {r.reason}" for r in run.reminders]
-    return "\n".join(out) + "\n"
-
-
-OUTCOMES = {"accepted": "✅ اعتمدت التصحيح", "ignored": "⏭ تجاهلتها",
-            "changed": "⚠️ الفيديو أو ترجمته تغيرت بعد الفحص. شغّل الفحص من جديد أول",
-            "gone": "هذي الحالة انتهت من قبل"}
-
-
-def case_text(case: Case, waiting: int) -> str:
-    """Everything needed for one decision."""
-    lines = [f"⚠️ تحتاج قرارك (باقي {waiting})", "", f"{_name(case)[:NAME_LENGTH]}",
-             f"• السبب: {case.reason}"]
-    if not case.acceptable:
-        return "\n".join(lines + ["• ما فيه تصحيح جاهز لها، وترجمتها الأصلية ما تغيرت"])
-    if case.before and case.after:
-        lines += [f"• الفرق عن المرجع لو اعتمدته: {case.before.median:.1f} ث ← {case.after.median:.1f} ث",
-                  f"• ضمن نصف ثانية: {case.before.within:.0%} ← {case.after.within:.0%}"]
-    return "\n".join(lines)
-
-
-def embed_summary(run: EmbedRun) -> str:
-    """What the terminal shows after embedding."""
-    spent = f"{run.seconds / 60:.0f} دقيقة" if run.seconds >= 90 else f"{run.seconds:.0f} ثانية"
-    lines = [f"🎬 اندمجت الترجمة في {len(run.done)} فيديو ({spent})"]
-    if run.stopped:
-        lines.append("⏹ توقف قبل ما يكمل. الباقي ما تغير، وتقدر تكمله بنفس الأمر.")
-    if run.failed:
-        lines += ["", f"❌ ما اندمجت، وأصلها ما تغير: {len(run.failed)}"]
-    lines += [f"• {PurePosixPath(name).stem[:NAME_LENGTH]}: {reason}" for name, reason in run.failed]
-    return "\n".join(lines)
+        facts.append(f"{_videos(run.unchanged)} بدون تغيير من آخر فحص")
+    banners = ["تجربة فقط: ما انكتب أي ملف بجانب الفيديوهات."] * dry
+    banners += ["توقف الفحص قبل ما يكمل. شغّل نفس الأمر ويكمل الباقي."] * run.stopped
+    if folder and not dry:
+        hint = f'<p class="hint">عشان تقرر فيها، شغّل: <code dir="ltr">srt-fixing review {escape(shlex.quote(str(folder)))}</code></p>'
+    else:
+        hint = '<p class="hint">عشان تقرر فيها، افحص المجلد كامل ثم شغّل <code dir="ltr">srt-fixing review</code>.</p>'
+    filters = "".join(f'<button type="button" aria-pressed="false" data-show="{status}"><span class="icon {status}" aria-hidden="true">'
+                      f'{GROUPS[status][1]}</span>{GROUPS[status][0]} <b>{len(found)}</b></button>'
+                      for status, found in groups.items() if found)
+    parts = {"HEADLINE": _headline(run, groups), "FACTS": "".join(f"<span>{fact}</span>" for fact in facts),
+             "BANNERS": "".join(f'<p class="banner">{text}</p>' for text in banners), "FILTERS": filters,
+             "SECTIONS": "".join(_section(status, found, hint) for status, found in groups.items() if found)}
+    before, *rest = files(__package__).joinpath("report.html").read_text(encoding="utf-8").split("{{")
+    # filled in one pass, so nothing inside a subtitle can be taken for a placeholder
+    return before + "".join(parts[name] + after for name, after in (piece.split("}}", 1) for piece in rest))
